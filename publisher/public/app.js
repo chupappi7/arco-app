@@ -235,7 +235,7 @@ async function fileNewAccounts() {
 }
 function saveTargets() { try { localStorage.setItem(SAVED, JSON.stringify(S.targets)); } catch {} }
 
-const VIEWS = ['overview', 'compose', 'library', 'calendar', 'analytics', 'drafts', 'accounts', 'ai', 'settings'];
+const VIEWS = ['overview', 'compose', 'library', 'calendar', 'analytics', 'experiments', 'drafts', 'accounts', 'ai', 'settings'];
 const phone = () => matchMedia('(max-width:639px)').matches;
 function route() {
   S.view = (location.hash || '#overview').slice(1);
@@ -247,6 +247,7 @@ function route() {
   if (signedIn && S.view === 'ai') loadAi();
   if (signedIn && S.view === 'drafts') loadDrafts();
   if (signedIn && S.view === 'analytics') { loadStats(); loadCompetitors(); }
+  if (signedIn && S.view === 'experiments') loadExperiments();
   if (signedIn && S.view === 'library') { if (S.lastView !== 'library') S.folderOpen = null; loadLibrary(); }
   S.anim = S.lastView !== S.view; S.lastView = S.view;
   render();
@@ -277,6 +278,7 @@ const UI = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', out: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
   heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
   comment: '<path d="M4 5h16v11H9l-5 4z"/>', share: '<path d="M4 13v6h16v-6M12 3v12M7 8l5-5 5 5"/>',
+  flask: '<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
 };
 const ui = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${UI[n]}</svg>`;
@@ -292,7 +294,7 @@ function wsBox() {
 }
 
 function menu() {
-  const items = [['overview', 'Overview', 'home'], ['compose', 'Schedule', 'edit'], ['library', 'Library', 'image'], ['calendar', 'Calendar', 'cal', S.counts.failed, 'bad'], ['analytics', 'Analytics', 'chart'],
+  const items = [['overview', 'Overview', 'home'], ['compose', 'Schedule', 'edit'], ['library', 'Library', 'image'], ['calendar', 'Calendar', 'cal', S.counts.failed, 'bad'], ['analytics', 'Analytics', 'chart'], ['experiments', 'Experiments', 'flask'],
     ['drafts', 'Drafts', 'draft', S.counts.drafts], ...(can('admin') ? [['accounts', 'Accounts', 'users']] : []), ['ai', 'AI connect', 'spark']];
   const email = S.me.user?.email || '';
   return `<a class="brand-row" href="#overview"><img class="logo" src="/apple-touch-icon.png" alt="" width="30" height="30"><b>ARCO Publisher</b></a>
@@ -308,7 +310,7 @@ function menu() {
 }
 
 // The phone's bar: the four places used most, and More for the rest.
-const MORE = () => [['library', 'Library', 'image'], ['drafts', 'Drafts', 'draft', S.counts.drafts], ...(can('admin') ? [['accounts', 'Brands & accounts', 'users']] : []),
+const MORE = () => [['library', 'Library', 'image'], ['experiments', 'Experiments', 'flask'], ['drafts', 'Drafts', 'draft', S.counts.drafts], ...(can('admin') ? [['accounts', 'Brands & accounts', 'users']] : []),
   ['ai', 'AI connect', 'spark'], ['settings', 'Settings', 'gear']];
 function tabbar() {
   const t = (k, l, i, n) => `<a href="#${k}" class="${S.view === k ? 'on' : ''}">${ui(i, 20)}${l}${n ? `<span class="tn">${n}</span>` : ''}</a>`;
@@ -327,6 +329,7 @@ const HEADS = {
   library: () => ['Library', 'Upload photos and videos ahead of time, filed by brand. Pick from them when you schedule.'],
   calendar: () => ['Calendar', `Everything scheduled and published, in ${tz().replace(/_/g, ' ')} time.`, `<a class="btn" href="#compose">${ui('plus', 16)}New post</a>`],
   analytics: () => ['Analytics', 'How your posts do, from the numbers each platform shares.'],
+  experiments: () => ['Experiments', 'Compare groups of posts: by batch, version, hook or format from the folder tags, or by account and platform.'],
   drafts: () => ['Drafts', 'Posts saved for later. Open one to finish and schedule it.', `<a class="btn" href="#compose">${ui('plus', 16)}New post</a>`],
   accounts: () => ['Brands & accounts', `Each brand holds its TikTok, Instagram, Threads, Facebook and YouTube accounts. Pick a brand when you schedule and its accounts come with it. ${S.me.accounts.length} of ${S.me.limits.accounts} accounts connected.`, `<button class="btn" id="newbrandbtn">${ui('plus', 15)}New brand</button>`],
   settings: () => ['Settings', 'Workspace, people and your account.'],
@@ -394,12 +397,12 @@ function render() {
   $('mtop').innerHTML = `<img class="logo" src="/apple-touch-icon.png" alt="" width="30" height="30">${wsBox()}<span class="bellslot"></span>`;
   $('tabbar').innerHTML = tabbar();
   $('tabbar').classList.toggle('flat', S.view === 'compose');
-  const views = { ai: aiView, library: libraryView, analytics: analyticsView, overview: overviewView, calendar: calendarView, drafts: draftsView, accounts: accountsView, settings: settingsView, compose: composeView };
+  const views = { ai: aiView, library: libraryView, analytics: analyticsView, experiments: experimentsView, overview: overviewView, calendar: calendarView, drafts: draftsView, accounts: accountsView, settings: settingsView, compose: composeView };
   const head = S.view === 'overview' ? '' : pageHead(...HEADS[S.view]());
   const hadDetail = !!$('overlay'), opener = S.detail && !hadDetail ? document.activeElement?.closest?.('[data-open]')?.dataset.open : null;
   if (S.anim) { $('app').classList.remove('in'); void $('app').offsetWidth; $('app').classList.add('in'); S.anim = false;
     clearTimeout(S.animT); S.animT = setTimeout(() => $('app').classList.remove('in'), 400); }
-  $('app').innerHTML = head + (['calendar', 'analytics', 'drafts', 'library'].includes(S.view) ? brandChips() : '') + views[S.view]() + (['calendar', 'overview', 'analytics'].includes(S.view) && S.detail ? detailView() : '') + resultView();
+  $('app').innerHTML = head + (['calendar', 'analytics', 'experiments', 'drafts', 'library'].includes(S.view) ? brandChips() : '') + views[S.view]() + (['calendar', 'overview', 'analytics', 'experiments'].includes(S.view) && S.detail ? detailView() : '') + resultView();
   $('app').insertAdjacentHTML('afterbegin', '<span class="bellslot top"></span>');
   bind();
   drawBell();
@@ -474,6 +477,7 @@ function setBrand(k) {
     } else for (const id of [...S.targets]) if (!inBrand(acct(id), k)) toggleTarget(id, false, false);
   }
   if (S.view === 'analytics') { S.stats = null; loadStats(); loadCompetitors(); }
+  if (S.view === 'experiments') loadExperiments();
   loadInbox();
   render();
 }
@@ -761,6 +765,66 @@ function chart(series, key, { kind = 'bar', label, fmtv = num } = {}) {
 // One figure's parts per platform; "–" where that platform does not report it.
 const ksplit = parts => `<span class="ksplit">${parts.map(([pl, v]) =>
   `<span title="${PLATFORM[pl]}${v == null ? ': not reported' : ''}">${icon(pl, 11)}${v == null ? '–' : num(v)}</span>`).join('')}</span>`;
+
+// ---- experiments ------------------------------------------------------
+// Groups of published posts side by side. Tags come from library folders;
+// numbers are the latest read or the reading at a fixed age.
+const EXP_AGES = [['latest', 'Latest'], ['1h', '1 hour'], ['24h', '24 hours'], ['3d', '3 days'], ['7d', '7 days']];
+const expKey = () => `${S.expBy || ''}|${S.expAge || 'latest'}|${S.expDays || 90}|${S.expPlat || 'all'}|${curBrand()}`;
+async function loadExperiments() {
+  const key = expKey();
+  S.exp = S.expCache?.[key] || null;
+  if (S.view === 'experiments') render();
+  const q = new URLSearchParams({ age: S.expAge || 'latest', days: S.expDays || 90, platform: S.expPlat || 'all', brand: curBrand() });
+  if (S.expBy) q.set('by', S.expBy);
+  let r;
+  try { r = await api(`/experiments?${q}`); } catch (e) { r = { err: e.message }; }
+  // No batch tags yet: compare by account, so the page still says something.
+  if (!S.expBy && !r.err && !r.tags?.batch) { S.expBy = 'account'; return loadExperiments(); }
+  if (!S.expBy && !r.err) S.expBy = r.by;
+  (S.expCache ||= {})[expKey()] = r;
+  if (key !== expKey() && !key.startsWith('|')) return;
+  S.exp = r;
+  if (S.view === 'experiments') render();
+}
+function experimentsView() {
+  const r = S.exp, by = S.expBy || r?.by || 'batch', age = S.expAge || 'latest', days = S.expDays || 90, plat = S.expPlat || 'all';
+  const plats = ORDER.filter(pl => brandAccounts().some(a => platformOf(a) === pl));
+  const keys = r?.group_keys || ['account', 'platform', 'brand', 'folder'];
+  const label = k => ({ account: 'Account', platform: 'Platform', brand: 'Brand', folder: 'Folder' }[k] || k.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()));
+  const filters = `<div class="afilters xfilters">
+    <label class="xby">Compare by <select id="expby">${keys.map(k => `<option value="${esc(k)}" ${k === by ? 'selected' : ''}>${esc(label(k))}</option>`).join('')}</select></label>
+    <div class="pchips" role="group" aria-label="Platform">${[['all', 'All platforms'], ...plats.map(pl => [pl, PLATFORM[pl]])].map(([k, l]) =>
+      `<button class="pchip ${plat === k ? 'on' : ''}" data-xplat="${k}" aria-pressed="${plat === k}">${k === 'all' ? '' : appIcon(k, 18)}${l}</button>`).join('')}</div>
+    <div class="seg" role="group" aria-label="Measured at">${EXP_AGES.map(([k, l]) => `<button data-xage="${k}" class="${k === age ? 'on' : ''}" aria-pressed="${k === age}">${l}</button>`).join('')}</div>
+    <div class="seg" role="group" aria-label="Period">${[30, 90].map(d => `<button data-xdays="${d}" class="${d === days ? 'on' : ''}" aria-pressed="${d === days}">${d} days</button>`).join('')}</div></div>`;
+  if (!r) return `${filters}<section class="panel">${skRows(6)}</section>`;
+  if (r.err) return `${filters}<div class="panel empty"><b>Couldn't load the comparison.</b>${esc(r.err)}</div>`;
+  const tagged = Object.keys(r.tags || {}).length;
+  const hint = tagged ? '' : `<p class="note xhint">${ui('flask', 15)} Tag your library folders (Library → a folder → Tags, e.g. <code>batch: series 6, hook: problem</code>) to compare batches, versions and hooks. Until then: by account, platform or brand.</p>`;
+  if (!r.groups.length) return `${filters}${hint}<div class="panel empty"><b>Nothing to compare yet.</b>${age === 'latest' ? 'No published posts with numbers in this period.' : `No posts have a ${esc(EXP_AGES.find(a => a[0] === age)[1])} reading yet. Readings at fixed ages started when this page shipped.`}</div>`;
+  const best = Math.max(...r.groups.map(g => g.like_rate || 0), 0.01);
+  const pct = v => (v == null ? '–' : `${v.toFixed(v < 10 ? 1 : 0)}%`);
+  const rows = r.groups.map(g => {
+    const open = S.expOpen === g.group;
+    return `<tr class="xrow ${open ? 'open' : ''}" data-xgrp="${esc(g.group)}" tabindex="0" aria-expanded="${open}">
+      <td class="xg"><b>${esc(g.group)}</b>${g.small ? '<span class="tag soft" title="Fewer than 5 posts: an early signal">early</span>' : ''}</td>
+      <td class="n">${g.posts}</td><td class="n">${num(g.median_views)}</td>
+      <td class="xbar"><span class="xb"><i style="width:${Math.round((g.like_rate || 0) / best * 100)}%"></i></span><b>${pct(g.like_rate)}</b></td>
+      <td class="n">${pct(g.share_rate)}</td><td class="n">${pct(g.save_rate)}</td>
+      <td class="n ${g.index == null ? '' : g.index >= 1.1 ? 'up' : g.index <= 0.9 ? 'dn' : ''}" title="Median views against each account's own median (1.0 = a normal post)">${g.index == null ? '–' : `${g.index.toFixed(2)}×`}</td>
+      <td class="n ${g.zero_view_posts ? 'dn' : ''}">${g.zero_view_posts || ''}</td></tr>
+      ${open ? `<tr class="xex"><td colspan="8"><div class="xposts">${g.examples.map(e => `<button class="xpost" data-open="${e.post_id}">
+        <span class="xph">${appIcon(e.platform, 16)}${esc(e.handle)} · ${fmt(e.at, { month: 'short', day: 'numeric' })}</span>
+        <span class="xcap">${esc(e.caption || '(no caption)')}</span>
+        <span class="xnums">${num(e.views)} views · ${num(e.likes)} likes${e.views ? ` · ${(e.likes / e.views * 100).toFixed(1)}%` : ''}${e.index != null ? ` · ${e.index.toFixed(2)}×` : ''}</span></button>`).join('')}</div></td></tr>` : ''}`;
+  }).join('');
+  return `${filters}${hint}<section class="panel xpanel"><header><h2>${esc(label(by))}</h2><span class="note">${r.posts} post${r.posts === 1 ? '' : 's'} · sorted by like rate</span></header>
+    <div class="oscroll"><table class="atab xtab"><thead><tr><th>Group</th><th class="n">Posts</th><th class="n">Median views</th><th>Like rate</th>
+      <th class="n">Shares</th><th class="n">Saves</th><th class="n" title="Views against each account's own median">Index</th><th class="n" title="Posts with 0 views">0 views</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <p class="note xfoot">${esc(r.note)} Rates are per view. "Early" groups have fewer than 5 posts.</p></section>`;
+}
 
 function analyticsView() {
   const st = S.stats, days = S.statsDays || 30, plat = S.statsPlat || 'all';
@@ -1280,6 +1344,16 @@ const foldersShown = (b = curBrand()) => (S.folders || []).filter(f => b === 'al
 const folderOf = id => (S.folders || []).find(f => f.id === id);
 const itemPic = (i, attrs = '') => (i.kind === 'video' || isVideoItem(i)) ? pic(i.url, `alt="" loading="lazy" ${attrs}`) : `<img src="${esc(i.url)}" alt="" loading="lazy" ${attrs}>`;
 
+// Tags typed as "batch: series 6, hook: problem"; a bare word is a "label".
+const tagText = t => Object.entries(t || {}).map(([k, v]) => `${k}: ${v}`).join(', ');
+function parseTagText(s) {
+  const out = {};
+  for (const part of String(s || '').split(',')) {
+    const i = part.indexOf(':'), k = (i < 0 ? 'label' : part.slice(0, i)).trim(), v = (i < 0 ? part : part.slice(i + 1)).trim();
+    if (k && v) out[k] = v;
+  }
+  return out;
+}
 function folderCard(f) {
   const n = f.items.length, kind = f.kind === 'video' ? 'Video' : `${n} photo${n === 1 ? '' : 's'}`;
   return `<div class="fcard" data-folder="${f.id}" role="button" tabindex="0">
@@ -1287,6 +1361,7 @@ function folderCard(f) {
     <div class="fbody"><b>${esc(f.name)}</b>
       <span class="fmeta">${f.brand_id && brandName(f.brand_id) ? `<i class="hdot" style="background:${brandHue(f.brand_id)}"></i>${esc(brandName(f.brand_id))} · ` : ''}${n ? kind : 'Empty'}</span>
       ${f.note ? `<p class="fnote">${esc(f.note)}</p>` : ''}
+      ${Object.keys(f.tags || {}).length ? `<span class="ftags">${Object.entries(f.tags).map(([k, v]) => `<i title="${esc(k)}">${esc(v)}</i>`).join('')}</span>` : ''}
       <span class="fst ${f.status}">${folderStatus(f)}</span></div></div>`;
 }
 
@@ -1301,6 +1376,8 @@ function folderDetail(f) {
         ${S.me.brands.map(x => `<option value="${x.id}" ${f.brand_id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <label class="f" for="fnoteinp">Note <span class="note">for whoever writes the caption: the offer, a code, what to stress, "not before Friday"</span></label>
       <textarea id="fnoteinp" maxlength="2000" placeholder="e.g. 20% off with code BF20. Don't post before Friday.">${esc(f.note || '')}</textarea>
+      <label class="f" for="ftagsinp">Tags <span class="note">what this post is, to compare later in Experiments: batch, version, hook, format, topic</span></label>
+      <input type="text" id="ftagsinp" value="${esc(tagText(f.tags))}" placeholder="batch: series 6, version: refined, hook: problem, format: 3d promo">
       <div class="fsave"><button class="btn sec" id="fsave">Save</button></div>
     </div>
     <div class="fitems">${n ? `<p class="note">${isVid ? 'One video.' : 'Posted in this order. The first photo is the cover.'}</p>
@@ -1352,7 +1429,8 @@ function libCard(f, tab) {
     <div class="lthumb">${first ? itemPic(first) : `<span class="fempty">${ui('image', 18)}</span>`}${f.kind === 'video' && n ? `<span class="lplay">${ui('play', 10)}</span>` : n > 1 ? `<span class="lcount">${n}</span>` : ''}</div>
     <div class="lbody"><b>${esc(f.name)}</b>
       <span class="lmeta">${kind}${f.status === 'awaiting_approval' ? ' · <em class="wait">Waiting for approval</em>' : ''}</span>
-      ${f.note ? `<span class="lnote">${esc(f.note)}</span>` : ''}</div>
+      ${f.note ? `<span class="lnote">${esc(f.note)}</span>` : ''}
+      ${Object.keys(f.tags || {}).length ? `<span class="ftags">${Object.entries(f.tags).map(([k, v]) => `<i title="${esc(k)}">${esc(v)}</i>`).join('')}</span>` : ''}</div>
     ${tab === 'todo' ? (n ? `<button class="btn sm lsched" data-fsched="${f.id}">Schedule</button>` : '')
       : `<span class="lwhen ${f.status}">${f.status === 'scheduled' ? ui('cal', 12) : ''}${when || FSTATUS[f.status]}</span>`}</div>`;
 }
@@ -2937,7 +3015,7 @@ function bind() {
       S.newFolder = false; await reloadLibrary(); S.folderOpen = f.id; } catch (er) { S.flash = { kind: 'err', text: er.message }; }
     render(); });
   on('#fsave', 'click', async () => { const f = folderOf(S.folderOpen); if (!f) return;
-    try { await send(`/folders/${f.id}`, 'PATCH', { name: $('fname').value, note: $('fnoteinp').value, ...($('fbrandsel') ? { brand_id: $('fbrandsel').value || null } : {}) });
+    try { await send(`/folders/${f.id}`, 'PATCH', { name: $('fname').value, note: $('fnoteinp').value, tags: parseTagText($('ftagsinp').value), replace_tags: true, ...($('fbrandsel') ? { brand_id: $('fbrandsel').value || null } : {}) });
       await reloadLibrary(); toast('Folder saved.'); } catch (er) { S.flash = { kind: 'err', text: er.message }; }
     render(); });
   on('[data-fmv]', 'click', async e => { const f = folderOf(S.folderOpen); if (!f) return;
@@ -3047,6 +3125,11 @@ function bind() {
   on('#go', 'click', submit);
   on('#savedraft', 'click', saveDraft);
   on('[data-days]', 'click', e => loadStats(Number(e.currentTarget.dataset.days)));
+  on('#expby', 'change', e => { S.expBy = e.target.value; S.expOpen = null; loadExperiments(); });
+  on('[data-xplat]', 'click', e => { S.expPlat = e.currentTarget.dataset.xplat; loadExperiments(); });
+  on('[data-xage]', 'click', e => { S.expAge = e.currentTarget.dataset.xage; loadExperiments(); });
+  on('[data-xdays]', 'click', e => { S.expDays = Number(e.currentTarget.dataset.xdays); loadExperiments(); });
+  on('[data-xgrp]', 'click', e => { if (e.target.closest('[data-open]')) return; const g = e.currentTarget.dataset.xgrp; S.expOpen = S.expOpen === g ? null : g; render(); });
   on('[data-comp]', 'click', e => { const id = e.currentTarget.dataset.comp; S.compOpen = S.compOpen === id ? null : id; render(); });
   on('#compin', 'input', e => { S.compDraft = e.target.value; });
   on('#compadd', 'submit', async e => { e.preventDefault(); const v = $('compin').value.trim(); if (!v || S.compBusy) return;

@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS library_folders (
   brand_id TEXT,
   name TEXT NOT NULL,
   note TEXT,
+  tags TEXT,                               -- JSON: {batch, version, hook, format, topic, ...} for comparing posts
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -171,6 +172,16 @@ CREATE INDEX IF NOT EXISTS posts_due ON posts(status, next_attempt_at);
 CREATE INDEX IF NOT EXISTS posts_folder ON posts(folder_id);
 CREATE INDEX IF NOT EXISTS posts_batch ON posts(batch_id);
 CREATE INDEX IF NOT EXISTS posts_stats ON posts(status, stats_at);
+
+-- A post's numbers at fixed ages (1h, 24h, 3d, 7d), so posts can be compared
+-- at the same age instead of by whatever their latest total is.
+CREATE TABLE IF NOT EXISTS post_snapshots (
+  post_id TEXT NOT NULL,
+  age TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  stats TEXT NOT NULL,
+  PRIMARY KEY (post_id, age)
+);
 
 -- One follower count per account per UTC day, for "new followers".
 CREATE TABLE IF NOT EXISTS follower_history (

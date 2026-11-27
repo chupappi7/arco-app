@@ -10,6 +10,7 @@ import * as L from './limits.js';
 import { uploadMedia, serveMedia, copyMedia, videoTicket, uploadVideo, uploadCors, putPoster } from './media.js';
 import { listLibrary, addToLibrary, moveInLibrary, removeFromLibrary } from './library.js';
 import { listFolders, createFolder, updateFolder, deleteFolder } from './folders.js';
+import { comparePosts } from './experiments.js';
 import { freeSlots, schedulePlan, undoBatch, approvePost, findPosts, resolveBrand, workspaceInfo, parseWhen } from './planner.js';
 import { mcp } from './mcp.js';
 import { createPost, listPosts, cancelPost, retryPost, listDrafts, updatePost } from './posts.js';
@@ -156,6 +157,12 @@ export const ROUTES = [
   }, 'member'],
   ['GET', '/v1/stats', async (req, env, { who, url }) => json(await getStats(env, who, Number(url.searchParams.get('days') || 7),
     undefined, url.searchParams.get('platform') || 'all', url.searchParams.get('brand') || 'all', url.searchParams.get('account') || null)), 'member'],
+  ['GET', '/v1/experiments', async (req, env, { who, url }) => {
+    const q = url.searchParams, where = {};
+    for (const [k, v] of q) if (k.startsWith('tag.')) where[k.slice(4)] = v;
+    return json(await comparePosts(env, who, { by: q.get('by') || 'batch', age: q.get('age') || 'latest', days: q.get('days') || 90,
+      brand: q.get('brand') || 'all', platform: q.get('platform') || 'all', account: q.get('account') || null, where }));
+  }, 'member'],
   ['GET', '/v1/notifications', async (req, env, { who, url }) => json(await listNotifications(env, who, url.searchParams.get('brand') || 'all')), 'member'],
   ['POST', '/v1/notifications/seen', async (req, env, { who }) => json(await markSeen(env, who)), 'member'],
   ['GET', '/v1/competitors', async (req, env, { who, url }) => json({ competitors: await listCompetitors(env, who, url.searchParams.get('brand') || 'all') }), 'member'],

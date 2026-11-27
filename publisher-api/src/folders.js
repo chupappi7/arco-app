@@ -23,6 +23,27 @@ const cleanNote = n => {
   return note || null;
 };
 
+// Tags say what a post was (batch, version, hook, format, topic...) so the
+// Experiments page can compare groups of posts. Short lowercase keys, short
+// values; an empty value removes the key.
+export const TAG_KEYS_MAX = 12;
+export function cleanTags(t) {
+  if (t === null || t === undefined) return null;
+  if (typeof t !== 'object' || Array.isArray(t)) throw new HttpError(400, 'tags must be an object like {"batch": "series 6"}');
+  const out = {};
+  for (const [k0, v0] of Object.entries(t)) {
+    const k = String(k0).trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (!/^[a-z][a-z0-9_]{0,23}$/.test(k)) throw new HttpError(400, `Tag names are 1-24 letters, digits or _ (got "${k0}")`);
+    if (v0 === null || v0 === undefined || String(v0).trim() === '') continue;
+    const v = String(v0).trim().replace(/\s+/g, ' ').toLowerCase();
+    if ([...v].length > 40) throw new HttpError(400, `Tag "${k}" can be at most 40 characters`);
+    out[k] = v;
+  }
+  if (Object.keys(out).length > TAG_KEYS_MAX) throw new HttpError(400, `A folder can have at most ${TAG_KEYS_MAX} tags`);
+  return Object.keys(out).length ? out : null;
+}
+export const parseTags = s => { try { return s ? JSON.parse(s) : {}; } catch { return {}; } };
+
 export const STATUSES = ['unused', 'awaiting_approval', 'scheduled', 'posted'];
 
 export async function getFolder(env, w, id) {
@@ -58,7 +79,7 @@ export async function listFolders(env, w, { brand = 'all', status = 'all', id = 
     const ps = posts.filter(p => p.folder_id === f.id), has = s => ps.some(p => p.status === s);
     const status = has('published') ? 'posted' : has('queued') || has('publishing') ? 'scheduled' : has('draft') ? 'awaiting_approval' : 'unused';
     const next = ps.map(p => p.next_at).filter(Boolean), last = ps.map(p => p.last_at).filter(Boolean);
-    return { id: f.id, name: f.name, brand_id: f.brand_id, brand: f.brand_name || null, note: f.note,
+    return { id: f.id, name: f.name, brand_id: f.brand_id, brand: f.brand_name || null, note: f.note, tags: parseTags(f.tags),
       kind: mine.some(i => i.kind === 'video') ? 'video' : mine.length ? 'photos' : 'empty',
       items: mine, status, next_at: next.length ? Math.min(...next) : null, posted_at: last.length ? Math.max(...last) : null,
       created_at: f.created_at };
@@ -71,8 +92,9 @@ export async function createFolder(env, w, body) {
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM library_folders WHERE workspace_id = ?').bind(ws).first();
   if (n >= MAX_FOLDERS) throw new HttpError(409, `The library holds up to ${MAX_FOLDERS} folders`);
   const id = 'fld_' + randomToken('', 8), t = now();
-  await env.DB.prepare(`INSERT INTO library_folders (id, workspace_id, brand_id, name, note, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id, ws, brandId, name, cleanNote(body?.note), t, t).run();
+  const tags = cleanTags(body?.tags);
+  await env.DB.prepare(`INSERT INTO library_folders (id, workspace_id, brand_id, name, note, tags, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, ws, brandId, name, cleanNote(body?.note), tags && JSON.stringify(tags), t, t).run();
   return (await listFolders(env, w, { id }))[0];
 }
 
@@ -82,8 +104,16 @@ export async function updateFolder(env, w, id, body) {
   const name = body?.name === undefined ? f.name : cleanName(body.name);
   const note = body?.note === undefined ? f.note : cleanNote(body.note);
   const brandId = body?.brand_id === undefined ? f.brand_id : await brandFor(env, w, body.brand_id);
-  const stmts = [env.DB.prepare('UPDATE library_folders SET name = ?, note = ?, brand_id = ?, updated_at = ? WHERE id = ? AND workspace_id = ?')
-    .bind(name, note, brandId, t, f.id, ws)];
+  // tags merge into what is there: send {"hook": ""} to remove one, "replace_tags": true to start over.
+  let tags = f.tags;
+  if (body?.tags !== undefined) {
+    if (body.tags !== null) cleanTags(body.tags);
+    const add = body.tags === null ? null : { ...(body.replace_tags ? {} : parseTags(f.tags)), ...body.tags };
+    const clean = cleanTags(add);
+    tags = clean && JSON.stringify(clean);
+  }
+  const stmts = [env.DB.prepare('UPDATE library_folders SET name = ?, note = ?, tags = ?, brand_id = ?, updated_at = ? WHERE id = ? AND workspace_id = ?')
+    .bind(name, note, tags, brandId, t, f.id, ws)];
   if (brandId !== f.brand_id) stmts.push(env.DB.prepare('UPDATE media SET brand_id = ? WHERE folder_id = ? AND workspace_id = ?').bind(brandId, f.id, ws));
   if (body?.order !== undefined) {
     const order = body.order;

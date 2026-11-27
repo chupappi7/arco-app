@@ -6,6 +6,7 @@ import { addToLibrary } from './library.js';
 import { uploadMedia, videoTicket, uploadVideo, photoTicket } from './media.js';
 import { getFolder } from './folders.js';
 import { getStats, PERIODS } from './stats.js';
+import { comparePosts, AGES } from './experiments.js';
 import { cancelPost, retryPost } from './posts.js';
 import { workspaceInfo, resolveBrand, freeSlots, schedulePlan, undoBatch, editPost, findPosts, when, parseWhen, MAX_PLAN } from './planner.js';
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, IG_MAX_IMAGES, IG_MAX_CAPTION, IG_MAX_HASHTAGS, MIN_LEAD_SECONDS, YT_MAX_TITLE } from './limits.js';
@@ -57,15 +58,15 @@ const TOOLS = [
   {
     name: 'create_folder',
     description: 'Make a library folder for one post, filed under a brand, with an optional note (the brief, an offer, a code, "not before Friday").',
-    inputSchema: { type: 'object', required: ['name'], properties: { name: str('Folder name, e.g. "Black Friday promo"'), brand: brandArg, note: str('Brief for the caption') } },
-    run: async (c, a) => createFolder(c.env, c.who, { name: a.name, note: a.note, brand_id: await brandId(c, a.brand) }),
+    inputSchema: { type: 'object', required: ['name'], properties: { name: str('Folder name, e.g. "Black Friday promo"'), brand: brandArg, note: str('Brief for the caption'), tags: { type: 'object', additionalProperties: { type: 'string' }, description: 'What the post is, for comparing later: e.g. {"batch": "series 6", "version": "refined", "hook": "problem", "format": "3d promo", "topic": "sleep", "cta": "store"}. On update, merges; "" removes a tag.' } } },
+    run: async (c, a) => createFolder(c.env, c.who, { name: a.name, note: a.note, tags: a.tags, brand_id: await brandId(c, a.brand) }),
   },
   {
     name: 'update_folder',
-    description: 'Rename a folder, change its note or brand, or reorder its photos (order: every key, cover first).',
-    inputSchema: { type: 'object', required: ['folder_id'], properties: { folder_id: str('Folder id'), name: str('New name'), note: str('New note'),
+    description: 'Rename a folder, change its note, tags or brand, or reorder its photos (order: every key, cover first).',
+    inputSchema: { type: 'object', required: ['folder_id'], properties: { folder_id: str('Folder id'), name: str('New name'), note: str('New note'), tags: { type: 'object', additionalProperties: { type: 'string' }, description: 'What the post is, for comparing later: e.g. {"batch": "series 6", "version": "refined", "hook": "problem", "format": "3d promo", "topic": "sleep", "cta": "store"}. On update, merges; "" removes a tag.' },
       brand: brandArg, order: { type: 'array', items: { type: 'string' }, description: 'All item keys in the new order' } } },
-    run: async (c, a) => updateFolder(c.env, c.who, a.folder_id, { name: a.name, note: a.note, order: a.order,
+    run: async (c, a) => updateFolder(c.env, c.who, a.folder_id, { name: a.name, note: a.note, tags: a.tags, order: a.order,
       ...(a.brand === undefined ? {} : { brand_id: await brandId(c, a.brand) }) }),
   },
   {
@@ -180,6 +181,20 @@ const TOOLS = [
       return { days: st.days, published: st.published, tracked: st.tracked, totals: st.totals, previous: st.previous, followers: st.followers,
         by_platform: st.by_platform, accounts: st.accounts,
         top: (st.top || []).map(p => ({ post_id: p.id, platform: p.platform, username: p.username, at: p.scheduled_at, caption: p.caption, stats: p.stats, post_url: p.post_url })) };
+    },
+  },
+  {
+    name: 'compare_posts',
+    description: 'Experiments: compare groups of published posts by a folder tag (batch, version, hook, format, topic...) or by account, platform, brand or folder. Per group: posts, median views, like/share/save/comment rates (% of views), and index (views against each account\'s own median, 1.0 = normal). Use age 24h/3d/7d to compare posts at the same age. Groups with small=true have under 5 posts: an early signal only.',
+    inputSchema: { type: 'object', properties: { by: str('Tag name, or account / platform / brand / folder. Default batch.'),
+      age: str('latest, or the reading at a fixed age', { enum: AGES }), days: { type: 'integer', description: 'Posts from the last N days (default 90)' },
+      brand: brandArg, platform: str('Platform', { enum: ['all', 'tiktok', 'instagram', 'facebook', 'youtube', 'threads'] }),
+      where: { type: 'object', additionalProperties: { type: 'string' }, description: 'Only posts with these tags, e.g. {"format": "slideshow"}' } } },
+    annotations: { readOnlyHint: true },
+    run: async (c, a) => {
+      const b = await resolveBrand(c.env, c.who, a.brand);
+      return comparePosts(c.env, c.who, { by: a.by, age: a.age, days: a.days, platform: a.platform, where: a.where,
+        brand: b === undefined ? 'all' : b === null ? 'none' : b.id });
     },
   },
 ];

@@ -18,6 +18,14 @@ const DAY = 86400;
 export const FOLLOW_FOR = 30 * DAY;
 const YOUNG = 3 * DAY;
 const YOUNG_EVERY = 3 * 3600;
+// The first hours are read hourly, so the 1h snapshot lands near 1h.
+const FRESH = 6 * 3600;
+const FRESH_EVERY = 3600;
+// Fixed ages a post's numbers are kept at. A read counts for an age when the
+// post is at least that old but not yet twice as old, so a late first read
+// (TikTok can hand over a post's id hours late) is not filed as "1h".
+export const SNAPSHOT_AGES = [['1h', 3600], ['24h', DAY], ['3d', 3 * DAY], ['7d', 7 * DAY]];
+export const snapshotAge = age => SNAPSHOT_AGES.filter(([, s]) => age >= s && age < 2 * s).map(([k]) => k).pop() || null;
 const ACCOUNT_EVERY = 6 * 3600;
 const INSIGHTS_RETRY = 7 * DAY;
 const ID_EVERY = 15 * 60;
@@ -204,10 +212,16 @@ export async function refreshStats(env, mt, tk, t = now(), budget = STATS_PER_TI
       WHERE p.status = 'published' AND a.needs_reconnect = 0
         AND (a.platform != 'tiktok' OR a.insights_denied_at IS NULL OR a.insights_denied_at < ?)
         AND p.public_post_id IS NOT NULL AND p.scheduled_at > ?
-        AND (p.stats_at IS NULL OR (p.scheduled_at > ? AND p.stats_at < ?) OR p.stats_at < ?)
+        AND (p.stats_at IS NULL OR (p.scheduled_at > ? AND p.stats_at < ?) OR (p.scheduled_at > ? AND p.stats_at < ?) OR p.stats_at < ?)
       ORDER BY COALESCE(p.stats_at, 0), p.scheduled_at DESC LIMIT ?`)
-    .bind(t - INSIGHTS_RETRY, t - FOLLOW_FOR, t - YOUNG, t - YOUNG_EVERY, t - DAY, budget).all();
-  const save = (id, s) => env.DB.prepare('UPDATE posts SET stats = COALESCE(?, stats), stats_at = ? WHERE id = ?').bind(s ? JSON.stringify(s) : null, t, id).run();
+    .bind(t - INSIGHTS_RETRY, t - FOLLOW_FOR, t - FRESH, t - FRESH_EVERY, t - YOUNG, t - YOUNG_EVERY, t - DAY, budget).all();
+  const at = new Map(posts.map(p => [p.id, p.scheduled_at]));
+  const save = async (id, s) => {
+    const json = s ? JSON.stringify(s) : null, stmts = [env.DB.prepare('UPDATE posts SET stats = COALESCE(?, stats), stats_at = ? WHERE id = ?').bind(json, t, id)];
+    const age = s && at.has(id) ? snapshotAge(t - at.get(id)) : null;
+    if (age) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO post_snapshots (post_id, age, at, stats) VALUES (?, ?, ?, ?)').bind(id, age, t, json));
+    await env.DB.batch(stmts);
+  };
   const ttByAccount = new Map();
   for (const p of posts.filter(x => x.platform === 'tiktok')) ttByAccount.set(p.account_id, [...(ttByAccount.get(p.account_id) || []), p]);
   for (const [accountId, list] of ttByAccount) {

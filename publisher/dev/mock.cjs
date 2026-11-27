@@ -30,7 +30,7 @@ const acc = id => me.accounts.find(a => a.id === id);
 let lib = ['f1a', 'f1b', 'f1c', 'f2a', 'f2b', 'l1', 'l2'].map((k, i) => ({ key: 'ws1/' + k, url: `/fake/${k}.svg`, brand_id: i < 3 ? 'b2' : i < 5 ? 'b1' : null,
   name: `${k}.jpg`, bytes: (i + 1) * 1.3e6, content_type: 'image/jpeg', folder_id: i < 3 ? 'fld1' : i < 5 ? 'fld2' : null, position: i < 3 ? i : i - 3, created_at: 1 }));
 let folders = [{ id: 'fld1', name: 'Black Friday promo', brand_id: 'b2', note: '20% off with code BF20. Not before Friday.', created_at: 2 },
-  { id: 'fld2', name: 'Focus mode explained', brand_id: 'b1', note: 'Link in bio', created_at: 1 }, { id: 'fld3', name: 'Croissants, behind the scenes', brand_id: 'b2', note: null, created_at: 3 }];
+  { id: 'fld2', name: 'Focus mode explained', brand_id: 'b1', note: 'Link in bio', tags: { batch: 'series 1', hook: 'problem' }, created_at: 1 }, { id: 'fld3', name: 'Croissants, behind the scenes', brand_id: 'b2', note: null, created_at: 3 }];
 me.ai_review = true;
 const folderJson = f => { const items = lib.filter(i => i.folder_id === f.id).sort((a, b) => a.position - b.position)
     .map(i => ({ key: i.key, url: i.url, kind: /^video/.test(i.content_type || '') ? 'video' : 'photo', name: i.name }));
@@ -111,7 +111,7 @@ http.createServer(async (q, r) => {
     folders.push(f); return j(folderJson(f)); }
   if (/^\/api\/v1\/folders\/\w+$/.test(p)) { const f = folders.find(x => x.id === p.split('/')[4]); const o = await body(q);
     if (q.method === 'DELETE') { folders = folders.filter(x => x !== f); for (const i of lib) if (i.folder_id === f.id) i.folder_id = null; return j({ ok: true }); }
-    if (o.name !== undefined) f.name = o.name; if (o.note !== undefined) f.note = o.note || null;
+    if (o.name !== undefined) f.name = o.name; if (o.note !== undefined) f.note = o.note || null; if (o.tags !== undefined) f.tags = o.tags;
     if (o.brand_id !== undefined) { f.brand_id = o.brand_id; for (const i of lib) if (i.folder_id === f.id) i.brand_id = o.brand_id; }
     if (o.order) o.order.forEach((k, n) => { const i = lib.find(x => x.key === k); if (i) i.position = n; });
     return j(folderJson(f)); }
@@ -135,6 +135,20 @@ http.createServer(async (q, r) => {
   if (p === '/api/v1/drafts') return j({ drafts: empty ? [] : posts.filter(x => x.status === 'draft') });
   if (p === '/api/v1/ai/usage') return j({ limit: 50, remaining: 47 });
   if (p === '/api/v1/members') return j({ members: [{ user_id: 'u1', email: 'thinh@arco.app', role: 'owner', brand_ids: null }, { user_id: 'u2', email: 'freelancer@studio.co', role: 'member', brand_ids: ['b2'] }], invites: [] });
+  // Experiments: a canned comparison by batch (or account), with one group open-able.
+  if (p === '/api/v1/experiments') { const by = u.searchParams.get('by') || 'batch';
+    const ex = (id, h, c, v, l) => ({ post_id: id, handle: h, platform: 'tiktok', at: now() - 86400 * 3, url: null, caption: c, views: v, likes: l, shares: 0, index: v / 720 });
+    const g = (group, posts, mv, lr, sr, idx, z, examples) => ({ group, posts, small: posts < 5, median_views: mv, avg_views: mv, views: mv * posts, likes: 0, comments: 0, shares: 0, saves: 0,
+      like_rate: lr, comment_rate: 0, share_rate: sr, save_rate: null, index: idx, zero_view_posts: z, examples });
+    const groups = by === 'account'
+      ? [g('@arco.app (tiktok)', 12, 731, 1.4, 0.05, 1, 0, [ex('p4', '@arco.app', 'snooze 4 alarms', 733, 30)]), g('@arco.focus (instagram)', 9, 116, 0.6, 0, 1, 0, [])]
+      : [g('series 6', 1, 594, 2.86, 0, 0.83, 0, [ex('p4', '@arco.app', 'if you study for 3 hours but only 40 minutes is real studying', 594, 17)]),
+         g('series 1', 10, 750, 1.54, 0.03, 1.03, 0, [ex('p4', '@arco.app', 'if you snooze 4 alarms every morning', 733, 30), ex('p9', '@arco.app', 'you don\'t need 3 productivity apps', 155, 0)]),
+         g('series 2', 5, 669, 1.01, 0.03, 0.92, 0, [ex('p8', '@arco.app', 'heavy sleepers: 5 stacked alarms', 665, 1)]),
+         g('(untagged)', 4, 120, 0.4, 0, 0.5, 2, [])];
+    return j({ by, age: u.searchParams.get('age') || 'latest', days: 90, posts: groups.reduce((n, x) => n + x.posts, 0), groups,
+      group_keys: ['account', 'platform', 'brand', 'folder', 'batch', 'hook', 'version'], tags: { batch: ['series 1', 'series 2', 'series 6'], hook: ['feature', 'problem'], version: ['refined'] },
+      note: 'Latest numbers: older posts have had longer to grow. Use age 24h, 3d or 7d for a fair comparison.' }); }
   if (p === '/api/v1/stats') { const d = Number(u.searchParams.get('days') || 30), plat = u.searchParams.get('platform') || 'all';
     const br = u.searchParams.get('brand') || 'all', inB = a => br === 'all' || (br === 'none' ? !a.brand_id : a.brand_id === br);
     const accs = me.accounts.filter(a => (plat === 'all' || a.platform === plat) && inB(a));
