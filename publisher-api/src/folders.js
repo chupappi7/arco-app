@@ -27,13 +27,28 @@ const cleanNote = n => {
 // Experiments page can compare groups of posts. Short lowercase keys, short
 // values; an empty value removes the key.
 export const TAG_KEYS_MAX = 12;
+const TAG_TYPE = 'tags must be an object like {"batch": "series 6"}';
+const tagKey = k0 => {
+  const k = String(k0).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!/^[a-z][a-z0-9_]{0,23}$/.test(k)) throw new HttpError(400, `Tag names are 1-24 letters, digits or _ (got "${k0}")`);
+  return k;
+};
+// Tags as an object with clean keys, values untouched ("" still there, so an
+// update can remove a key). Also takes text: JSON, or "batch: series 6, hook:
+// problem" (what an AI client may send).
+function tagInput(t) {
+  if (typeof t === 'string') {
+    const txt = t.trim();
+    if (txt.startsWith('{')) { try { t = JSON.parse(txt); } catch { throw new HttpError(400, TAG_TYPE); } }
+    else t = Object.fromEntries(txt.split(',').map(x => x.split(':')).filter(x => x.length === 2).map(([k, v]) => [k.trim(), v.trim()]));
+  }
+  if (!t || typeof t !== 'object' || Array.isArray(t)) throw new HttpError(400, TAG_TYPE);
+  return Object.fromEntries(Object.entries(t).map(([k, v]) => [tagKey(k), v]));
+}
 export function cleanTags(t) {
   if (t === null || t === undefined) return null;
-  if (typeof t !== 'object' || Array.isArray(t)) throw new HttpError(400, 'tags must be an object like {"batch": "series 6"}');
   const out = {};
-  for (const [k0, v0] of Object.entries(t)) {
-    const k = String(k0).trim().toLowerCase().replace(/[\s-]+/g, '_');
-    if (!/^[a-z][a-z0-9_]{0,23}$/.test(k)) throw new HttpError(400, `Tag names are 1-24 letters, digits or _ (got "${k0}")`);
+  for (const [k, v0] of Object.entries(tagInput(t))) {
     if (v0 === null || v0 === undefined || String(v0).trim() === '') continue;
     const v = String(v0).trim().replace(/\s+/g, ' ').toLowerCase();
     if ([...v].length > 40) throw new HttpError(400, `Tag "${k}" can be at most 40 characters`);
@@ -107,8 +122,8 @@ export async function updateFolder(env, w, id, body) {
   // tags merge into what is there: send {"hook": ""} to remove one, "replace_tags": true to start over.
   let tags = f.tags;
   if (body?.tags !== undefined) {
-    if (body.tags !== null) cleanTags(body.tags);
-    const add = body.tags === null ? null : { ...(body.replace_tags ? {} : parseTags(f.tags)), ...body.tags };
+    const incoming = body.tags === null ? null : tagInput(body.tags);
+    const add = incoming === null ? null : { ...(body.replace_tags ? {} : parseTags(f.tags)), ...incoming };
     const clean = cleanTags(add);
     tags = clean && JSON.stringify(clean);
   }

@@ -33,7 +33,9 @@ describe('folder tags', () => {
     const g = await updateFolder(env, 'ws1', id, { tags: { format: 'ugc' }, replace_tags: true });
     expect(g.tags).toEqual({ format: 'ugc' });
     await expect(updateFolder(env, 'ws1', id, { tags: { '1bad': 'x' } })).rejects.toThrow(/Tag names/);
-    await expect(updateFolder(env, 'ws1', id, { tags: 'batch' })).rejects.toThrow(/object/);
+    expect((await updateFolder(env, 'ws1', id, { tags: '{"hook": "feature"}' })).tags).toEqual({ format: 'ugc', hook: 'feature' });
+    expect((await updateFolder(env, 'ws1', id, { tags: 'topic: sleep, cta: store' })).tags).toEqual({ format: 'ugc', hook: 'feature', topic: 'sleep', cta: 'store' });
+    await expect(updateFolder(env, 'ws1', id, { tags: [1] })).rejects.toThrow(/object/);
   });
 });
 
