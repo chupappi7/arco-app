@@ -124,11 +124,11 @@ const handle = a => `${a.platform === 'facebook' ? '' : '@'}${a.username || a.di
 async function libraryItems(env, w, keys) {
   if (!Array.isArray(keys) || !keys.length || keys.length > 35 || !keys.every(k => typeof k === 'string')) bad('library_keys must be a list of 1 to 35 library keys');
   const sc = inScope(w, 'brand_id'), marks = keys.map(() => '?').join(',');
-  const { results } = await env.DB.prepare(`SELECT key, content_type, duration_ms, brand_id FROM media WHERE workspace_id = ? AND in_library = 1
+  const { results } = await env.DB.prepare(`SELECT key, content_type, duration_ms, brand_id, folder_id FROM media WHERE workspace_id = ? AND in_library = 1
       AND key IN (${marks})${sc.sql}`).bind(wsOf(w), ...keys, ...sc.binds).all();
   if (results.length !== new Set(keys).size) throw new HttpError(404, 'One or more library_keys are not in the library');
   return keys.map(k => results.find(r => r.key === k)).map(r => ({ key: r.key, kind: r.content_type.startsWith('video/') ? 'video' : 'photo',
-    content_type: r.content_type, duration_ms: r.duration_ms, brand_id: r.brand_id }));
+    content_type: r.content_type, duration_ms: r.duration_ms, brand_id: r.brand_id, folder_id: r.folder_id }));
 }
 
 // Turns one plan entry into its posts (one per account), checked, nothing saved.
@@ -146,7 +146,16 @@ async function draftEntry(env, w, item, n, ctx) {
           ORDER BY position, created_at, key`).bind(folder.id).all();
       media = results.map(r => ({ key: r.key, kind: r.content_type.startsWith('video/') ? 'video' : 'photo', content_type: r.content_type, duration_ms: r.duration_ms }));
       if (!media.length) return fail(`Folder "${folder.name}" is empty`);
-    } else if (item.library_keys) media = await libraryItems(env, w, item.library_keys);
+    } else if (item.library_keys) {
+      media = await libraryItems(env, w, item.library_keys);
+      // Keys that are exactly one folder's items count as that folder, so the
+      // post keeps the folder's tags and status (Experiments needs the link).
+      const fid = media[0].folder_id;
+      if (fid && media.every(m => m.folder_id === fid)) {
+        const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM media WHERE folder_id = ? AND in_library = 1').bind(fid).first();
+        if (n === media.length) folder = (await listFolders(env, w, { id: fid }))[0] || null;
+      }
+    }
     else return fail('Give folder_id or library_keys');
   } catch (e) { return fail(e.message); }
   const video = media[0].kind === 'video' ? media[0] : null;

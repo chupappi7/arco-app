@@ -121,6 +121,16 @@ describe('mcp tools', () => {
     expect((await tool(h, 'create_folder', { name: 'X', brand: 'Nope' })).error).toMatch(/No brand called "Nope"/);
   });
 
+  it('links a post made from library_keys to the folder those keys make up, and not to part of one', async () => {
+    const { h } = await workspace();
+    const f = await folderWithPhotos(h, 'Tones', 3);
+    const keys = (await tool(h, 'list_folders', { brand: 'Bakery' })).data.folders[0].items.map(i => i.key);
+    const whole = (await tool(h, 'schedule_posts', { posts: [{ library_keys: keys, caption: 'all' }] })).data;
+    expect(whole.plan[0].folder).toMatchObject({ id: f.id });
+    const part = (await tool(h, 'schedule_posts', { posts: [{ library_keys: keys.slice(0, 2), caption: 'some' }] })).data;
+    expect(part.plan[0].folder).toBeUndefined();
+  });
+
   it('previews a plan, then makes approval drafts at the planned times; approve and undo work', async () => {
     const { h } = await workspace();
     const f1 = await folderWithPhotos(h, 'Croissants'), f2 = await folderWithPhotos(h, 'Black Friday');
