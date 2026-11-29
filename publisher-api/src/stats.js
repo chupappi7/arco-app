@@ -298,15 +298,23 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
   const bp = bf('a.brand_id');
   const sc = inScope(w, 'a.brand_id');
   const allTime = days === 0;
-  if (allTime) {
-    const f = await env.DB.prepare(`SELECT MIN(p.scheduled_at) AS m FROM posts p JOIN accounts a ON a.id = p.account_id
-        WHERE p.workspace_id = ? AND p.status = 'published'${sc.sql}${pf.sql}${bp.sql}`).bind(wsOf(w), ...sc.binds, ...pf.binds, ...bp.binds).first();
-    days = f?.m ? Math.min(3650, Math.max(7, Math.floor((t - f.m) / DAY) + 1)) : 7;
-  }
   const from = allTime ? 0 : t - days * DAY;
-  const { results: rows } = await env.DB.prepare(`SELECT p.*, a.username, a.platform FROM posts p JOIN accounts a ON a.id = p.account_id
+  // Every query that needs nothing from another goes in one round trip: the
+  // database can be far from where the Worker runs, so each trip costs.
+  const asc = inScope(w), ab = bf('brand_id');
+  const [{ results: rows }, { results: prevRows }, { results: all }] = await env.DB.batch([
+    env.DB.prepare(`SELECT p.*, a.username, a.platform FROM posts p JOIN accounts a ON a.id = p.account_id
       WHERE p.workspace_id = ? AND p.status = 'published' AND p.scheduled_at >= ? AND p.scheduled_at <= ?${sc.sql}${pf.sql}
-      ${bp.sql} ORDER BY p.scheduled_at DESC`).bind(wsOf(w), from, t, ...sc.binds, ...pf.binds, ...bp.binds).all();
+      ${bp.sql} ORDER BY p.scheduled_at DESC`).bind(wsOf(w), from, t, ...sc.binds, ...pf.binds, ...bp.binds),
+    // The period before this one, for "up 12% on the previous 30 days".
+    env.DB.prepare(`SELECT p.stats FROM posts p JOIN accounts a ON a.id = p.account_id
+      WHERE p.workspace_id = ? AND p.status = 'published' AND p.scheduled_at >= ? AND p.scheduled_at < ? AND p.stats IS NOT NULL${sc.sql}${pf.sql}${bp.sql}`)
+      .bind(wsOf(w), allTime ? 0 : from - days * DAY, allTime ? 0 : from, ...sc.binds, ...pf.binds, ...bp.binds),
+    env.DB.prepare(`SELECT id, username, platform, avatar_url, followers, stats_at, insights_denied_at, connected_at FROM accounts
+      WHERE workspace_id = ?${asc.sql}${ab.sql} ORDER BY platform, username`).bind(wsOf(w), ...asc.binds, ...ab.binds),
+  ]);
+  // All time runs from the first published post (the oldest row).
+  if (allTime) days = rows.length ? Math.min(3650, Math.max(7, Math.floor((t - rows[rows.length - 1].scheduled_at) / DAY) + 1)) : 7;
 
   // One entry per UTC day of the period, oldest first.
   const dayKeys = [...Array(days)].map((_, i) => utcDay(t - (days - 1 - i) * DAY));
@@ -335,27 +343,29 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
   }
   const top = withStats.sort((a, b) => b.score - a.score).slice(0, 6).map(x => postJson(env, x.r));
 
-  // The period before this one, for "up 12% on the previous 30 days".
-  const { results: prevRows } = allTime ? { results: [] } : await env.DB.prepare(`SELECT p.stats FROM posts p JOIN accounts a ON a.id = p.account_id
-      WHERE p.workspace_id = ? AND p.status = 'published' AND p.scheduled_at >= ? AND p.scheduled_at < ? AND p.stats IS NOT NULL${sc.sql}${pf.sql}${bp.sql}`)
-    .bind(wsOf(w), from - days * DAY, from, ...sc.binds, ...pf.binds, ...bp.binds).all();
   const prev = Object.fromEntries(METRICS.map(m => [m, 0]));
   for (const r of prevRows) { const ps = JSON.parse(r.stats); for (const m of METRICS) if (ps[m] !== undefined) prev[m] += ps[m]; }
 
-  const asc = inScope(w), ab = bf('brand_id');
-  const { results: all } = await env.DB.prepare(`SELECT id, username, platform, avatar_url, followers, stats_at, insights_denied_at, connected_at FROM accounts
-      WHERE workspace_id = ?${asc.sql}${ab.sql} ORDER BY platform, username`).bind(wsOf(w), ...asc.binds, ...ab.binds).all();
   const startDay = dayKeys[0], today = dayKeys[days - 1];
   // Warm-up looks at each account's recent posts, whatever the period shown.
   const ids = all.map(a => a.id), qm = ids.map(() => '?').join(',');
-  const recent = new Map(), published = new Map();
+  const recent = new Map(), published = new Map(), firstF = new Map();
+  let hist = [];
   if (ids.length) {
-    const { results: rp } = await env.DB.prepare(`SELECT account_id, scheduled_at, stats, stats_at FROM posts
-        WHERE account_id IN (${qm}) AND status = 'published' AND scheduled_at >= ? ORDER BY scheduled_at`).bind(...ids, t - 60 * DAY).all();
+    const [{ results: rp }, { results: pc }, { results: ff }, { results: hh }] = await env.DB.batch([
+      env.DB.prepare(`SELECT account_id, scheduled_at, stats, stats_at FROM posts
+        WHERE account_id IN (${qm}) AND status = 'published' AND scheduled_at >= ? ORDER BY scheduled_at`).bind(...ids, t - 60 * DAY),
+      env.DB.prepare(`SELECT account_id, COUNT(*) AS n FROM posts WHERE account_id IN (${qm}) AND status = 'published'
+        GROUP BY account_id`).bind(...ids),
+      // Each account's first follower count in the period, for the change over it.
+      env.DB.prepare(`SELECT f.account_id, f.day, f.followers FROM follower_history f JOIN (SELECT account_id, MIN(day) AS d FROM follower_history
+        WHERE account_id IN (${qm}) AND day >= ? GROUP BY account_id) m ON m.account_id = f.account_id AND m.d = f.day`).bind(...ids, startDay),
+      env.DB.prepare(`SELECT account_id, day, followers FROM follower_history WHERE account_id IN (${qm}) AND day <= ? ORDER BY day`).bind(...ids, today),
+    ]);
+    for (const r of ff) firstF.set(r.account_id, r);
+    hist = hh;
     for (const r of rp) (recent.get(r.account_id) || recent.set(r.account_id, []).get(r.account_id))
       .push({ scheduled_at: r.scheduled_at, stats_at: r.stats_at, views: r.stats ? JSON.parse(r.stats).views : undefined });
-    const { results: pc } = await env.DB.prepare(`SELECT account_id, COUNT(*) AS n FROM posts WHERE account_id IN (${qm}) AND status = 'published'
-        GROUP BY account_id`).bind(...ids).all();
     for (const r of pc) published.set(r.account_id, r.n);
   }
   const accounts = [];
@@ -364,8 +374,7 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
     if (account && a.id !== account) continue;
     let change = null;
     if (a.followers !== null) {
-      const first = await env.DB.prepare(`SELECT day, followers FROM follower_history WHERE account_id = ? AND day >= ?
-          ORDER BY day LIMIT 1`).bind(a.id, startDay).first();
+      const first = firstF.get(a.id);
       if (first && first.day < today) change = a.followers - first.followers;
     }
     accounts.push({ id: a.id, username: a.username, platform: a.platform || 'tiktok', avatar_url: a.avatar_url,
@@ -379,9 +388,8 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
 
   // Followers per day: each account's last known count carried forward.
   if (known.length) {
-    const marks = known.map(() => '?').join(',');
-    const { results: hist } = await env.DB.prepare(`SELECT account_id, day, followers FROM follower_history
-        WHERE account_id IN (${marks}) AND day <= ? ORDER BY day`).bind(...known.map(a => a.id), today).all();
+    const kn = new Set(known.map(a => a.id));
+    hist = hist.filter(h => kn.has(h.account_id));
     const last = new Map();
     let i = 0;
     for (const d of dayKeys) {
