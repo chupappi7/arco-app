@@ -530,6 +530,17 @@ const PERIOD_OPTS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All t
 const periodSeg = days => `<div class="seg" role="group" aria-label="Period">${PERIOD_OPTS.map(([d, l]) =>
   `<button data-days="${d}" class="${d === days ? 'on' : ''}" aria-pressed="${d === days}">${l}</button>`).join('')}</div>`;
 const periodName = days => (days ? `${days} days` : 'all time');
+// The period before is worth comparing with only when it had a real run of
+// posts: 2 posts with 4 views before would make any month look like +684,000%.
+const fairPrev = st => (st?.previous && st.previous.published >= 3 && st.previous.published * 5 >= st.published ? st.previous : null);
+
+const ALERTS_KEY = 'pub.hiddenAlerts';
+function alertsHidden() { try { return new Set(JSON.parse(localStorage.getItem(ALERTS_KEY) || '[]')); } catch { return new Set(); } }
+function hideAlerts() {
+  const keep = [...alertsHidden(), ...(S.alertKeys || [])].slice(-200);
+  try { localStorage.setItem(ALERTS_KEY, JSON.stringify(keep)); } catch {}
+  S.alertKeys = []; render();
+}
 
 function overviewView() {
   const all = S.me.accounts;
@@ -551,21 +562,25 @@ function overviewView() {
     ? `${leftToday ? `${leftToday} post${leftToday === 1 ? '' : 's'} left today · ` : ''}next at <b>${at(next.scheduled_at)}</b>${dayOf(next.scheduled_at) === todayKey ? '' : ` ${fmt(next.scheduled_at, { weekday: 'short' })}`} on ${who(next)}`
     : 'Nothing scheduled yet.';
 
-  // Problems only: failed posts and accounts that lost access.
+  // Problems only: failed posts and accounts that lost access. Each can be
+  // dismissed (× or Esc); a new failure brings the banner back.
   const failed = live.filter(p => p.status === 'failed' && p.scheduled_at > now - week);
   const reconnect = acc.filter(a => a.needs_reconnect);
-  const probs = [...failed.slice(0, 3).map(p => `<button class="aitem" data-open="${p.id}"><b>Failed on ${who(p)}</b><span title="${esc(p.fail_reason || '')}">${esc(p.fail_reason || 'Open it to see why')}</span></button>`),
-    ...(failed.length > 3 ? [`<a class="aitem" href="#calendar"><b>${failed.length - 3} more failed</b></a>`] : []),
-    ...reconnect.map(a => `<a class="aitem" href="#accounts"><b>Reconnect ${who(a)}</b><span>${PLATFORM[platformOf(a)]} access expired</span></a>`),
+  const hidden = alertsHidden(), showF = failed.filter(p => !hidden.has(p.id)), showR = reconnect.filter(a => !hidden.has(`re:${a.id}`));
+  S.alertKeys = [...showF.map(p => p.id), ...showR.map(a => `re:${a.id}`)];
+  const probs = [...showF.slice(0, 3).map(p => `<button class="aitem" data-open="${p.id}"><b>Failed on ${who(p)}</b><span title="${esc(p.fail_reason || '')}">${esc(p.fail_reason || 'Open it to see why')}</span></button>`),
+    ...(showF.length > 3 ? [`<a class="aitem" href="#calendar"><b>${showF.length - 3} more failed</b></a>`] : []),
+    ...showR.map(a => `<a class="aitem" href="#accounts"><b>Reconnect ${who(a)}</b><span>${PLATFORM[platformOf(a)]} access expired</span></a>`),
   ];
-  const alert = probs.length ? `<div class="oalert" role="status"><span class="ic">${ui('x', 15)}</span><div class="aitems">${probs.join('')}</div></div>` : '';
+  const alert = probs.length ? `<div class="oalert" role="status"><span class="ic">${ui('x', 15)}</span><div class="aitems">${probs.join('')}</div>
+    <button type="button" class="aclose" id="hidealert" aria-label="Dismiss" title="Dismiss (Esc)">${ui('x', 14)}</button></div>` : '';
 
   // Results for the chosen period, against the one before it.
   if (S.ovKey !== `${days}|all|${curBrand()}|${statsAcct('all')}`) queueMicrotask(loadOvStats);
-  const st = S.ovStats, T = st?.totals || {}, PT = st?.previous?.totals || {};
+  const st = S.ovStats, T = st?.totals || {}, PV = fairPrev(st), PT = PV?.totals || {};
   const pub = live.filter(p => p.status === 'published');
   const hasEng = ['likes', 'comments', 'shares', 'saves'].some(k => T[k] != null);
-  const views = T.views ?? null, pviews = PT.views, eng = hasEng ? engOf(T) : null, peng = st?.previous ? engOf(PT) : null;
+  const views = T.views ?? null, pviews = PT.views, eng = hasEng ? engOf(T) : null, peng = PV ? engOf(PT) : null;
   const pct = (v, pv) => (v == null || !pv ? null : Math.round((v - pv) / pv * 100));
   const trend = p => (p == null ? '' : `<span class="${p > 0 ? 'up' : p < 0 ? 'dn' : ''}">${p > 0 ? '↑' : p < 0 ? '↓' : '='} ${Math.abs(p)}%</span> vs previous ${periodName(days)}`);
   // At most 14 bars, each a run of days, from the first post on for all time.
@@ -582,7 +597,7 @@ function overviewView() {
   const bp = st ? new Map(st.by_platform.map(x => [x.platform, x])) : new Map();
   const split = key => oplats.length < 2 || !st ? '' : ksplit(oplats.map(pl => [pl, bp.has(pl) ? key(bp.get(pl)) : null]));
   const engP = x => (x.likes == null && x.comments == null && x.shares == null ? null : engOf(x));
-  const nposts = st ? `${st.published} post${st.published === 1 ? '' : 's'}` : '';
+  const nposts = st?.tracked && views != null ? `${num(Math.round(views / st.tracked))} per post` : '';
   const kpis = [
     ['#analytics', `Views · ${periodName(days)}`, num(views), !st ? '' : views == null ? (st.tiktok_reconnect ? 'Reconnect TikTok for views' : 'Shows once platforms share it') : trend(pct(views, pviews)) || nposts, spark('views'), split(x => x.views)],
     ['#analytics', 'Engagement', num(eng), !st ? '' : eng == null ? 'Likes, comments and shares' : trend(pct(eng, peng)) || (views ? `${(eng / views * 100).toFixed(1)}% of views` : 'likes, comments, shares'), spark('engagement'), split(engP)],
@@ -852,8 +867,8 @@ function analyticsView() {
   if (st.err) return `${filters}<div class="panel empty"><b>Couldn't load the numbers.</b>${esc(st.err)}</div>`;
 
   const T = st.totals, F = st.followers;
-  const P = st.previous?.totals || {};
-  const delta = (v, pv) => { if (v == null) return ['not shared yet', '']; if (!pv) return [st.tracked ? `${num(Math.round(v / st.tracked))} per post` : days ? `no posts in the previous ${days} days` : 'since the first post', ''];
+  const P = fairPrev(st)?.totals || {};
+  const delta = (v, pv) => { if (v == null) return ['not shared yet', '']; if (!pv) return [st.tracked ? `${num(Math.round(v / st.tracked))} per post` : days ? `no posts in the last ${days} days` : 'no posts yet', ''];
     const pct = Math.round((v - pv) / pv * 100); return [`${pct > 0 ? '↑' : pct < 0 ? '↓' : '='} ${Math.abs(pct)}%<span class="vs"> vs previous ${days} days</span>`, pct > 0 ? 'up' : pct < 0 ? 'down' : '']; };
   const kpis = [['Views', T.views], ['Likes', T.likes], ['Comments', T.comments], ['Shares', T.shares]]
     .map(([l, v]) => [l, v == null ? '–' : num(v), ...delta(v, P[l.toLowerCase()])])
@@ -2911,7 +2926,8 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && S.detail && $('dbig') && !e.target.closest?.('input,textarea,select,[contenteditable]')) {
     e.preventDefault(); showSlide(Number($('dbig').dataset.i) + (e.key === 'ArrowLeft' ? -1 : 1)); return; }
   if (e.key !== 'Escape') return;
-  if (S.result?.open) { S.result.open = false; render(); } else if (S.pickOpen) { S.pickOpen = false; render(); $('openpick')?.focus(); } else if (S.detail) { S.detail = null; render(); } });
+  if (S.result?.open) { S.result.open = false; render(); } else if (S.pickOpen) { S.pickOpen = false; render(); $('openpick')?.focus(); } else if (S.detail) { S.detail = null; render(); }
+  else if (S.view === 'overview' && S.alertKeys?.length && !document.querySelector('.dlg-bg,.rsheet-bg') && !e.target.closest?.('input,textarea,select')) hideAlerts(); });
 // The account dropdown closes when you click anywhere outside it.
 document.addEventListener('pointerdown', e => { if (S.pickOpen && !e.target.closest('.dd')) { S.pickOpen = false; render(); } });
 
@@ -3178,6 +3194,7 @@ function bind() {
   on('[data-wk]', 'click', e => { const d = Number(e.currentTarget.dataset.wk); if (S.calMode === 'month') S.month += d; else S.week += d * (S.calMode === 'weeks' ? 4 : 1); loadWeek(); });
   on('[data-open]', 'click', e => { if (e.target.closest('button,a') !== e.currentTarget && e.target.closest('button,a')) return; S.detail = e.currentTarget.dataset.open; render(); });
   on('#closedetail', 'click', () => { S.detail = null; render(); });
+  on('#hidealert', 'click', hideAlerts);
   on('.dthumbs [data-slide]', 'click', e => showSlide(Number(e.currentTarget.dataset.slide)));
   on('.dnav[data-step]', 'click', e => showSlide(Number($('dbig').dataset.i) + Number(e.currentTarget.dataset.step)));
   on('#overlay', 'click', e => { if (e.target.id === 'overlay') { S.detail = null; render(); } });

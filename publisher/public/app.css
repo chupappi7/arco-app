@@ -962,6 +962,8 @@ a.kpi:hover,.ccard:hover,.wd:hover,.dcard:hover{transform:translateY(-1px)}
 .aitem{display:flex;gap:6px;align-items:baseline;min-width:0;max-width:100%;background:none;border:0;padding:3px 0;color:inherit;text-align:left;text-decoration:none;font-size:13.5px}
 .aitem b{font-weight:700;white-space:nowrap}.aitem span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
 .aitem:hover b{text-decoration:underline}
+.aclose{flex:none;width:26px;height:26px;border-radius:50%;border:0;background:none;color:inherit;display:grid;place-items:center;cursor:pointer;opacity:.75}
+.aclose:hover{opacity:1;background:color-mix(in srgb,var(--danger) 18%,transparent)}
 .kpi .up{color:var(--success);font-weight:700}.kpi .dn{color:var(--danger);font-weight:700}
 .spark{display:flex;align-items:flex-end;gap:3px;height:24px;margin-top:10px}
 .spark i{flex:1;background:var(--chart);opacity:.28;border-radius:2px}.spark i:last-child{opacity:1}

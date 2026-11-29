@@ -13,7 +13,7 @@ const STUCK_AFTER = 600;
 // publish_id = '' marks a content/init call in flight: TikTok may have
 // accepted it even if we never heard back, so such a post is never resent.
 const IN_FLIGHT = '';
-const UNKNOWN = 'The publish request may have reached TikTok, but no answer came back. Check the profile before posting it again.';
+const UNKNOWN = 'The publish request may have gone through, but no answer came back. Check the profile before posting it again.';
 
 // Fair across workspaces: at most PER_WORKSPACE_PER_TICK posts from any one
 // workspace per tick, so one account manager queueing 200 posts for nine
