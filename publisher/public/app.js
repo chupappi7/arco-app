@@ -1352,9 +1352,10 @@ function aiView() {
                 : `<button type="button" class="btn" data-keyinstall="${KGET[app][4]}">${appTile(app, 16)}${KGET[app][0].replace('ARCO Publisher ', '')}</button>`)
               + `<button type="button" class="btn ghost sm" data-keycopy="${KGET[app][2]}">${ui('copy', 14)}${KGET[app][3]}</button>`
               : `<button type="button" class="btn" data-keycopy="${KGET[app][2]}">${ui('copy', 14)}${KGET[app][3]}</button>`}</div></div>`
-          : `<div class="kget warn"><div><b>${KGET[app][0]}</b><span class="note">Your current key was made before keys could be copied here, so make a new one to copy this. The new key replaces the old one, which stops working.</span>
-              <pre class="kshow"><code>${esc(linkText(KGET[app][2], 'apk_••••••••••••'))}</code></pre></div>
-            <button type="button" class="btn" data-newkey>${ui('plus', 14)}Make a new key</button></div>`}`
+          : `<div class="kget warn"><div><b>${KGET[app][0]}</b><span class="note">Your current key was made before keys could be shown here, so this has a placeholder. Copy it and put your key in place of <b>YOUR_KEY</b>, or make a new key and its copy button fills the key in for you. A new key replaces the old one, which stops working.</span>
+              <pre class="kshow"><code>${esc(linkText(KGET[app][2], 'apk_YOUR_KEY'))}</code></pre></div>
+            <div class="kbtns"><button type="button" class="btn" data-newkey>${ui('plus', 14)}Make a new key</button>
+              <button type="button" class="btn ghost sm" data-copy="${esc(linkText(KGET[app][2], 'apk_YOUR_KEY'))}">${ui('copy', 14)}Copy with placeholder</button></div></div>`}`
       : `<div class="kempty"><span>${ui('spark', 18)}</span><div><b>No API key yet</b><span class="note">Create one, then copy it for ${esc(CLIENTS.find(c => c[0] === app)[1])} right here.</span></div>
           ${owner ? `<button class="btn" id="apikey">${ui('plus', 14)}Create API key</button>` : ''}</div>`}
       ${owner ? '' : `<p class="note">Only the workspace owner can create or copy the key. Ask them for <b>${KGET[app][0].replace(/^Your /, 'the ').replace(/^Add ARCO Publisher to .*/, `the connector link`)}</b> for ${esc(CLIENTS.find(c => c[0] === app)[1])}. It holds the key, so they should send it privately.</p>`}</div>`)}

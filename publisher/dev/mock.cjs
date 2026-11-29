@@ -88,7 +88,8 @@ http.createServer(async (q, r) => {
     if (x.fail) { x.status = 'failed'; x.fail_reason = 'Instagram could not process the images: aspect ratio not supported'; }
     else { x.status = 'published'; x.post_url = 'https://example.com/p'; } }
   if (p === '/api/v1/me') return j(empty ? { ...me, accounts: [], brands: [], workspace: { ...me.workspace, slots: null } }
-    : cookie.includes('noslots=1') ? { ...me, workspace: { ...me.workspace, slots: null } } : me);
+    : cookie.includes('noslots=1') ? { ...me, workspace: { ...me.workspace, slots: null } }
+    : cookie.includes('oldkey=1') ? { ...me, api_key_set: true, api_key_copyable: false, api_key_hint: null, api_key_used_at: now() - 2460 } : me);
   if (p.startsWith('/fake/')) { r.setHeader('Content-Type', 'image/svg+xml'); return r.end(svg(p)); }
   if (p === '/api/v1/posts' && q.method === 'GET') return j({ posts: empty ? [] : quiet ? posts.filter(x => x.status === 'published' || x.status === 'failed').slice(0, 3).map((x, i) => i === 1 ? { ...x, username: '' } : x) : posts.filter(x => x.status !== 'draft') });
   if (p === '/api/v1/posts' && q.method === 'POST') { const o = await body(q), id = 'n' + Math.random().toString(16).slice(2, 8);
