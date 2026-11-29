@@ -2300,11 +2300,20 @@ function spreadTimes(jobs, base) {
 
 function queuePreview() {
   if (!S.queuePosts) return '<p class="note">Finding the next free slots…</p>';
-  const plan = queuePlan();
-  return `<div class="qplan">${S.targets.map(id => { const a = acct(id);
-    return `<div>${icon(platformOf(a), 12)} ${handle(a)}: <b>${plan[id] ? fmtFull(plan[id]) : 'no posting times set'}</b></div>`; }).join('')
-    || '<span class="note">Choose accounts first.</span>'}
-    <span class="note">Each account takes its next free posting time (${esc(tz().replace(/_/g, ' '))}).</span></div>`;
+  if (!S.targets.length) return '<div class="qplan"><span class="note">Choose accounts first.</span></div>';
+  // Accounts with a slot show their time (a few, then a count); accounts
+  // without posting times share one line with a way to set them.
+  const plan = queuePlan(), zone = esc(tz().replace(/_/g, ' '));
+  const timed = S.targets.filter(id => plan[id]).sort((x, y) => plan[x] - plan[y]), none = S.targets.filter(id => !plan[id]);
+  const who = id => { const a = acct(id); return `${icon(platformOf(a), 12)} ${handle(a)}`; };
+  const names = ids => ids.slice(0, 3).map(id => `<span class="qwho">${who(id)}</span>`).join('') + (ids.length > 3 ? `<span class="qmore">+${ids.length - 3} more</span>` : '');
+  const fix = can('admin') ? ' <a href="#settings">Set posting times</a>' : '';
+  const rows = timed.slice(0, 3).map(id => `<div class="qrow">${who(id)}<b>${fmtFull(plan[id])}</b></div>`);
+  if (timed.length > 3) rows.push(`<div class="qrow note">+${timed.length - 3} more, each at its next free time</div>`);
+  const missing = !none.length ? '' : !timed.length
+    ? `<div class="qrow qwarn">No posting times set for ${none.length === 1 ? 'this account' : `these ${none.length} accounts`}.${fix}</div><div class="qnames">${names(none)}</div>`
+    : `<div class="qrow qwarn">No posting times: ${names(none)}${fix}</div>`;
+  return `<div class="qplan">${rows.join('')}${missing}${timed.length ? `<span class="note">Each account takes its next free posting time (${zone}).</span>` : ''}</div>`;
 }
 
 function slotsEditor(key, current, label, fallback) {
