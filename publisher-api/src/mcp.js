@@ -172,12 +172,12 @@ const TOOLS = [
   {
     name: 'get_stats',
     description: 'Results for a period: totals against the previous period, per platform, followers per account, and the top posts. Use it to see what works.',
-    inputSchema: { type: 'object', properties: { brand: brandArg, days: { type: 'integer', enum: PERIODS },
+    inputSchema: { type: 'object', properties: { brand: brandArg, days: { type: 'integer', enum: PERIODS, description: 'Last N days; 0 means all time' },
       platform: str('Platform', { enum: ['all', 'tiktok', 'instagram', 'facebook', 'youtube', 'threads'] }) } },
     annotations: { readOnlyHint: true },
     run: async (c, a) => {
       const b = await resolveBrand(c.env, c.who, a.brand);
-      const st = await getStats(c.env, c.who, a.days || 30, undefined, a.platform || 'all', b === undefined ? 'all' : b === null ? 'none' : b.id);
+      const st = await getStats(c.env, c.who, a.days ?? 30, undefined, a.platform || 'all', b === undefined ? 'all' : b === null ? 'none' : b.id);
       return { days: st.days, published: st.published, tracked: st.tracked, totals: st.totals, previous: st.previous, followers: st.followers,
         by_platform: st.by_platform, accounts: st.accounts,
         top: (st.top || []).map(p => ({ post_id: p.id, platform: p.platform, username: p.username, at: p.scheduled_at, caption: p.caption, stats: p.stats, post_url: p.post_url })) };

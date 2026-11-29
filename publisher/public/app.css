@@ -949,6 +949,8 @@ a.kpi:hover,.ccard:hover,.wd:hover,.dcard:hover{transform:translateY(-1px)}
 /* ---------- overview, v5: results, the week as tiles, each account ---------- */
 .ohead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px 20px;flex-wrap:wrap}
 .ohead>div:first-child{min-width:0}
+.ohctl{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;justify-content:flex-end}
+.ohctl:has(.bsels){flex:1 1 100%;justify-content:space-between}
 .bchips{display:flex;gap:6px;flex-wrap:wrap}
 .bchip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 13px;font-size:13px;font-weight:600;color:var(--graphite)}
 .bchip i{width:8px;height:8px;border-radius:50%}

@@ -279,16 +279,16 @@ export async function refreshStats(env, mt, tk, t = now(), budget = STATS_PER_TI
 
 const METRICS = ['views', 'reach', 'likes', 'comments', 'shares', 'saves'];
 
-// GET /v1/stats?days=7|30|90&platform=all|tiktok|instagram|facebook: totals for
+// GET /v1/stats?days=7|30|90|0&platform=all|tiktok|instagram|facebook: totals for
 // posts published in the period, a day-by-day series for the charts, a
 // breakdown per platform, the top posts, and followers per account with the
 // change over the period. Limited to the caller's brands like everything else.
-export const PERIODS = [7, 30, 90];
+// days=0 is all time: from the first published post, with nothing to compare to.
+export const PERIODS = [7, 30, 90, 0];
 const PLATFORMS = ['tiktok', 'instagram', 'facebook', 'youtube', 'threads'];
 export async function getStats(env, w, days, t = now(), platform = 'all', brand = 'all', account = null) {
-  if (!PERIODS.includes(days)) throw new HttpError(400, 'days must be 7, 30 or 90');
+  if (!PERIODS.includes(days)) throw new HttpError(400, 'days must be 7, 30, 90 or 0 (all time)');
   if (platform !== 'all' && !PLATFORMS.includes(platform)) throw new HttpError(400, 'unknown platform');
-  const from = t - days * DAY;
   const pf = platform === 'all' ? { sql: '', binds: [] } : { sql: ' AND a.platform = ?', binds: [platform] };
   // One account, on top of the platform and brand.
   if (account) { pf.sql += ' AND a.id = ?'; pf.binds.push(String(account)); }
@@ -297,6 +297,13 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
     : brand === 'none' ? { sql: ` AND ${col} IS NULL`, binds: [] } : { sql: ` AND ${col} = ?`, binds: [String(brand)] };
   const bp = bf('a.brand_id');
   const sc = inScope(w, 'a.brand_id');
+  const allTime = days === 0;
+  if (allTime) {
+    const f = await env.DB.prepare(`SELECT MIN(p.scheduled_at) AS m FROM posts p JOIN accounts a ON a.id = p.account_id
+        WHERE p.workspace_id = ? AND p.status = 'published'${sc.sql}${pf.sql}${bp.sql}`).bind(wsOf(w), ...sc.binds, ...pf.binds, ...bp.binds).first();
+    days = f?.m ? Math.min(3650, Math.max(7, Math.floor((t - f.m) / DAY) + 1)) : 7;
+  }
+  const from = allTime ? 0 : t - days * DAY;
   const { results: rows } = await env.DB.prepare(`SELECT p.*, a.username, a.platform FROM posts p JOIN accounts a ON a.id = p.account_id
       WHERE p.workspace_id = ? AND p.status = 'published' AND p.scheduled_at >= ? AND p.scheduled_at <= ?${sc.sql}${pf.sql}
       ${bp.sql} ORDER BY p.scheduled_at DESC`).bind(wsOf(w), from, t, ...sc.binds, ...pf.binds, ...bp.binds).all();
@@ -309,6 +316,8 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
   const has = new Set();
   const byPlatform = Object.fromEntries(PLATFORMS.map(pl => [pl, { platform: pl, posts: 0, views: null, likes: null, comments: null, shares: null, followers: null }]));
   let tracked = 0, updated = 0;
+  const views = new Map(), out = new Map();
+  for (const r of rows) out.set(r.account_id, (out.get(r.account_id) || 0) + 1);
   const withStats = [];
   for (const r of rows) {
     const pl = r.platform || 'tiktok', d = perDay.get(utcDay(r.scheduled_at));
@@ -320,13 +329,14 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
     updated = Math.max(updated, r.stats_at || 0);
     for (const m of METRICS) if (s[m] !== undefined) { totals[m] += s[m]; has.add(m); }
     for (const m of ['views', 'likes', 'comments', 'shares']) if (s[m] !== undefined) byPlatform[pl][m] = (byPlatform[pl][m] || 0) + s[m];
+    if (s.views !== undefined) views.set(r.account_id, (views.get(r.account_id) || 0) + s.views);
     if (d) { d.views += s.views || 0; d.engagement += (s.likes || 0) + (s.comments || 0) + (s.shares || 0) + (s.saves || 0); }
     withStats.push({ r, s, score: (s.views || 0) + 10 * ((s.likes || 0) + (s.comments || 0) + (s.shares || 0) + (s.saves || 0)) });
   }
   const top = withStats.sort((a, b) => b.score - a.score).slice(0, 6).map(x => postJson(env, x.r));
 
   // The period before this one, for "up 12% on the previous 30 days".
-  const { results: prevRows } = await env.DB.prepare(`SELECT p.stats FROM posts p JOIN accounts a ON a.id = p.account_id
+  const { results: prevRows } = allTime ? { results: [] } : await env.DB.prepare(`SELECT p.stats FROM posts p JOIN accounts a ON a.id = p.account_id
       WHERE p.workspace_id = ? AND p.status = 'published' AND p.scheduled_at >= ? AND p.scheduled_at < ? AND p.stats IS NOT NULL${sc.sql}${pf.sql}${bp.sql}`)
     .bind(wsOf(w), from - days * DAY, from, ...sc.binds, ...pf.binds, ...bp.binds).all();
   const prev = Object.fromEntries(METRICS.map(m => [m, 0]));
@@ -359,7 +369,7 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
       if (first && first.day < today) change = a.followers - first.followers;
     }
     accounts.push({ id: a.id, username: a.username, platform: a.platform || 'tiktok', avatar_url: a.avatar_url,
-      followers: a.followers, change, updated_at: a.stats_at,
+      followers: a.followers, change, updated_at: a.stats_at, published: out.get(a.id) || 0, views: views.get(a.id) ?? null,
       limited: !!a.insights_denied_at && a.insights_denied_at > t - INSIGHTS_RETRY,
       warmup: warmup({ connected_at: a.connected_at, published: published.get(a.id) || 0, posts: recent.get(a.id) || [] }, t) });
   }
@@ -382,9 +392,9 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
 
   const flagsFrom = all.map(a => ({ platform: a.platform || 'tiktok', followers: a.followers, limited: !!a.insights_denied_at && a.insights_denied_at > t - INSIGHTS_RETRY }));
   return {
-    days, platform, published: rows.length, tracked, updated_at: updated || null,
+    days: allTime ? 0 : days, span: days, platform, published: rows.length, tracked, updated_at: updated || null,
     totals: Object.fromEntries(METRICS.filter(m => has.has(m)).map(m => [m, totals[m]])),
-    previous: { published: prevRows.length, totals: Object.fromEntries(METRICS.filter(m => has.has(m)).map(m => [m, prev[m]])) },
+    previous: allTime ? null : { published: prevRows.length, totals: Object.fromEntries(METRICS.filter(m => has.has(m)).map(m => [m, prev[m]])) },
     followers: { total: known.length ? known.reduce((n, a) => n + a.followers, 0) : null,
       change: changes.length ? changes.reduce((n, a) => n + a.change, 0) : null },
     series: [...perDay.values()],

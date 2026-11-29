@@ -103,7 +103,7 @@ async function boot() {
 // first tap on each shows real data instead of a placeholder.
 function prefetch() {
   if (!S.me || S.me.needs_email) return;
-  const b = curBrand(), days = S.statsDays || 30, plat = S.statsPlat || 'all', ac = statsAcct(plat), key = `${days}|${plat}|${b}|${ac}`;
+  const b = curBrand(), days = S.statsDays ?? 30, plat = S.statsPlat || 'all', ac = statsAcct(plat), key = `${days}|${plat}|${b}|${ac}`;
   if (!statsCache.has(key)) api(statsQuery(days, plat, ac)).then(st => statsCache.set(key, st)).catch(() => {});
   if (!S.lib || !S.folders) Promise.all([api('/library'), api('/folders')]).then(([l, f]) => { S.lib = S.lib || l; S.folders = S.folders || f.folders; }).catch(() => {});
   if (!S.drafts) api('/drafts').then(d => { S.drafts = S.drafts || d.drafts; }).catch(() => {});
@@ -423,7 +423,7 @@ async function loadOverview() {
     S.drafts = drafts.drafts;
     S.counts = { drafts: draftGroups().length, failed: S.posts.filter(p => p.status === 'failed' && p.scheduled_at > now - 7 * 86400).length };
     S.ov = { at: now };
-    api(`/stats?days=7&brand=${encodeURIComponent(curBrand())}`).then(st => { S.ovStats = st; if (S.view === 'overview') render(); }).catch(() => {});
+    S.ovKey = null;
   } catch (e) { S.flash = { kind: 'err', text: e.message }; S.ov = { at: now, err: true }; }
   if (S.view === 'overview') render();
 }
@@ -517,11 +517,25 @@ function brandChips() {
 const inBrand = (a, b) => b === 'all' || (b === 'none' ? !brandName(a?.brand_id) : a?.brand_id === b);
 const engOf = s => (s.likes || 0) + (s.comments || 0) + (s.shares || 0) + (s.saves || 0);
 
+// Overview's numbers: the same period as Analytics (30 days unless changed),
+// for the chosen brand and account. Fetched again whenever any of those change.
+function loadOvStats() {
+  const days = S.statsDays ?? 30, ac = statsAcct('all'), key = `${days}|all|${curBrand()}|${ac}`;
+  if (S.ovKey === key) return;
+  S.ovKey = key; S.ovStats = statsCache.get(key) || null;
+  api(statsQuery(days, 'all', ac)).then(st => { statsCache.set(key, st);
+    if (S.ovKey === key) { S.ovStats = st; if (S.view === 'overview') render(); } }).catch(() => {});
+}
+const PERIOD_OPTS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']];
+const periodSeg = days => `<div class="seg" role="group" aria-label="Period">${PERIOD_OPTS.map(([d, l]) =>
+  `<button data-days="${d}" class="${d === days ? 'on' : ''}" aria-pressed="${d === days}">${l}</button>`).join('')}</div>`;
+const periodName = days => (days ? `${days} days` : 'all time');
+
 function overviewView() {
   const all = S.me.accounts;
   if (!all.length) return firstRun();
   const brands = S.me.brands, loose = all.some(a => !brandName(a.brand_id)), b = curBrand();
-  const chips = brandChips();
+  const days = S.statsDays ?? 30, chips = `<div class="ohctl">${brandChips()}${periodSeg(days)}</div>`;
   if (!S.ov) return `<div class="ohead"><div><h1>${greeting()}</h1><p>${sk('260px', 14)}</p></div>${chips}</div>${skKpis(4)}
     <section class="panel"><header><h2>This week</h2></header><div class="wk">${[...Array(7)].map(() => `<div class="owd">${sk('60%', 14)}${sk('100%', 50)}</div>`).join('')}</div></section>`;
 
@@ -546,37 +560,39 @@ function overviewView() {
   ];
   const alert = probs.length ? `<div class="oalert" role="status"><span class="ic">${ui('x', 15)}</span><div class="aitems">${probs.join('')}</div></div>` : '';
 
-  // Results, from each published post's own numbers: last 7 days against the 7 before.
+  // Results for the chosen period, against the one before it.
+  if (S.ovKey !== `${days}|all|${curBrand()}|${statsAcct('all')}`) queueMicrotask(loadOvStats);
+  const st = S.ovStats, T = st?.totals || {}, PT = st?.previous?.totals || {};
   const pub = live.filter(p => p.status === 'published');
-  const cur = pub.filter(p => p.scheduled_at > now - week), prev = pub.filter(p => p.scheduled_at <= now - week && p.scheduled_at > now - 2 * week);
-  const sum = (list, f) => { const s = list.filter(p => p.stats); return s.length ? s.reduce((n, p) => n + f(p.stats), 0) : null; };
-  const hasViews = cur.some(p => p.stats?.views != null);
-  const views = hasViews ? sum(cur, s => s.views || 0) : null, pviews = sum(prev, s => s.views || 0);
-  const eng = sum(cur, engOf), peng = sum(prev, engOf);
+  const hasEng = ['likes', 'comments', 'shares', 'saves'].some(k => T[k] != null);
+  const views = T.views ?? null, pviews = PT.views, eng = hasEng ? engOf(T) : null, peng = st?.previous ? engOf(PT) : null;
   const pct = (v, pv) => (v == null || !pv ? null : Math.round((v - pv) / pv * 100));
-  const trend = p => (p == null ? '' : `<span class="${p > 0 ? 'up' : p < 0 ? 'dn' : ''}">${p > 0 ? '↑' : p < 0 ? '↓' : '='} ${Math.abs(p)}%</span> vs previous 7 days`);
-  const days7 = [...Array(7)].map((_, i) => dayKey(addDays(t0, i - 6)));
-  const spark = f => { const v = days7.map(k => cur.filter(p => dayOf(p.scheduled_at) === k && p.stats).reduce((n, p) => n + f(p.stats), 0)), m = Math.max(...v);
+  const trend = p => (p == null ? '' : `<span class="${p > 0 ? 'up' : p < 0 ? 'dn' : ''}">${p > 0 ? '↑' : p < 0 ? '↓' : '='} ${Math.abs(p)}%</span> vs previous ${periodName(days)}`);
+  // At most 14 bars, each a run of days, from the first post on for all time.
+  const spark = key => { if (!st) return ''; const ser = days ? st.series : fromFirstPost(st.series), per = Math.ceil(ser.length / 14);
+    const v = []; for (let i = 0; i < ser.length; i += per) v.push(ser.slice(i, i + per).reduce((n, d) => n + (d[key] || 0), 0));
+    const m = Math.max(...v);
     return m ? `<span class="spark" aria-hidden="true">${v.map(x => `<i style="height:${Math.max(6, Math.round(x / m * 100))}%"></i>`).join('')}</span>` : ''; };
-  const sacc = (S.ovStats?.accounts || []).filter(a => ids.has(a.id));
+  const sacc = (st?.accounts || []).filter(a => ids.has(a.id));
   const fchg = sacc.filter(a => a.change != null), ftot = sacc.filter(a => a.followers != null);
   const followers = fchg.length ? fchg.reduce((n, a) => n + a.change, 0) : null;
   const next7 = upcoming.filter(p => p.scheduled_at < now + week).length;
   // Platforms count differently (Facebook has no views), so each figure also shows its parts.
   const oplats = ORDER.filter(pl => acc.some(a => platformOf(a) === pl));
-  const split = key => oplats.length < 2 ? '' : ksplit(oplats.map(pl => {
-    const list = cur.filter(p => (p.platform || 'tiktok') === pl && p.stats && key(p.stats) != null);
-    return [pl, list.length ? list.reduce((n, p) => n + key(p.stats), 0) : null]; }));
+  const bp = st ? new Map(st.by_platform.map(x => [x.platform, x])) : new Map();
+  const split = key => oplats.length < 2 || !st ? '' : ksplit(oplats.map(pl => [pl, bp.has(pl) ? key(bp.get(pl)) : null]));
+  const engP = x => (x.likes == null && x.comments == null && x.shares == null ? null : engOf(x));
+  const nposts = st ? `${st.published} post${st.published === 1 ? '' : 's'}` : '';
   const kpis = [
-    ['#analytics', 'Views · 7 days', num(views), views == null ? (S.ovStats?.tiktok_reconnect ? 'Reconnect TikTok for views' : 'Shows once platforms share it') : trend(pct(views, pviews)) || `${cur.length} post${cur.length === 1 ? '' : 's'}`, spark(s => s.views || 0), split(s => s.views)],
-    ['#analytics', 'Engagement', num(eng), eng == null ? 'Likes, comments and shares' : trend(pct(eng, peng)) || (views ? `${(eng / views * 100).toFixed(1)}% of views` : 'likes, comments, shares'), spark(engOf), split(engOf)],
-    ['#analytics', 'New followers', followers == null ? '–' : signed(followers), ftot.length ? `${num(ftot.reduce((n, a) => n + a.followers, 0))} in total` : S.ovStats ? 'Shows after a day' : '', ''],
-    ['#calendar', 'Published · 7 days', String(cur.length), `${next7} scheduled next 7 days${failed.length ? ` · <span class="dn">${failed.length} failed</span>` : ''}`, ''],
+    ['#analytics', `Views · ${periodName(days)}`, num(views), !st ? '' : views == null ? (st.tiktok_reconnect ? 'Reconnect TikTok for views' : 'Shows once platforms share it') : trend(pct(views, pviews)) || nposts, spark('views'), split(x => x.views)],
+    ['#analytics', 'Engagement', num(eng), !st ? '' : eng == null ? 'Likes, comments and shares' : trend(pct(eng, peng)) || (views ? `${(eng / views * 100).toFixed(1)}% of views` : 'likes, comments, shares'), spark('engagement'), split(engP)],
+    ['#analytics', 'New followers', followers == null ? '–' : signed(followers), ftot.length ? `${num(ftot.reduce((n, a) => n + a.followers, 0))} in total` : st ? 'Shows after a day' : '', ''],
+    ['#calendar', `Published · ${periodName(days)}`, st ? String(st.published) : '–', `${next7} scheduled next 7 days${failed.length ? ` · <span class="dn">${failed.length} failed</span>` : ''}`, ''],
   ];
 
   // The week: today and the six days after. The same media at the same minute on several
   // accounts is one post to the person, so it is one card; it opens to show each account.
-  const days = [...Array(7)].map((_, i) => addDays(t0, i));
+  const wdays = [...Array(7)].map((_, i) => addDays(t0, i));
   const onDay = d => live.filter(p => dayOf(p.scheduled_at) === dayKey(d)).sort((x, y) => x.scheduled_at - y.scheduled_at);
   const groupsOf = list => { const m = new Map();
     for (const p of list) { const k = postGroupKey(p);
@@ -608,36 +624,35 @@ function overviewView() {
     return `<div class="owd ${isT ? 'today' : ''}"><div class="wdh"><span>${i === 0 ? 'Today' : dayLabel(d, { weekday: 'short' })} <b>${d.d}</b></span><em class="${n ? '' : 'z'}" title="${list.length} post${list.length === 1 ? '' : 's'}">${n || '–'}</em></div>
       <div class="wdl">${before.map(gtile).join('')}${isT && list.length ? nowLine : ''}${after.map(gtile).join('')}</div>
       <button class="wadd" data-newon="${k}" aria-label="Schedule a post on ${esc(dayLabel(d, { weekday: 'long' }))}">${ui('plus', 13)}<span>Schedule</span></button></div>`; };
-  const weekEmpty = days.every(d => !onDay(d).length);
+  const weekEmpty = wdays.every(d => !onDay(d).length);
   const legend = brands.length && b === 'all' ? `<span class="legend">${brands.map(x => `<span><i style="background:${brandHue(x.id)}"></i>${esc(x.name)}</span>`).join('')}${loose ? '<span><i style="background:var(--soft)"></i>Personal</span>' : ''}</span>` : '';
   const weekCard = `<section class="panel owk"><header><h2>This week</h2>${oAcc ? '' : legend}<a href="#calendar">Open calendar</a></header>
     ${weekEmpty ? `<div class="splan"><span class="splan-ic">${ui('cal', 22)}</span><b>Nothing scheduled this week</b>
       <span>Plan a post for any day, or set posting times and let "Add to queue" fill them for you.</span>
       <div><button class="btn" data-newon="${todayKey}">${ui('plus', 15)}Schedule a post</button>${!S.me.workspace.slots && can('admin') ? '<a class="btn sec" href="#settings">Set posting times</a>' : ''}</div></div>`
-      : `<div class="wk">${days.map(col).join('')}</div>`}</section>`;
+      : `<div class="wk">${wdays.map(col).join('')}</div>`}</section>`;
 
   // Each account: what it has coming, what went out, and how it did.
   const rows = brandGroups(acc).flatMap(g => g.accounts).map(a => {
     const mine = live.filter(p => p.account_id === a.id), sa = sacc.find(x => x.id === a.id);
     const sched = mine.filter(p => p.status === 'queued' && p.scheduled_at >= now && p.scheduled_at < now + week).length;
-    const out = mine.filter(p => p.status === 'published' && p.scheduled_at > now - week);
-    const v = out.some(p => p.stats?.views != null) ? out.reduce((n, p) => n + (p.stats?.views || 0), 0) : null;
+    const v = sa?.views ?? null;
     const fails = mine.filter(p => p.status === 'failed' && p.scheduled_at > now - week).length;
     return `<tr><td><span class="acc"><i style="background:${brandHue(a.brand_id)}"></i>${withBadge(avatar(a.avatar_url, a.username || a.display_name), platformOf(a))}
         <span class="an"><b>${handle(a)}</b><small>${PLATFORM[platformOf(a)]}</small></span>
         ${a.needs_reconnect ? '<a class="tag warn" href="#accounts">Reconnect</a>' : fails ? `<span class="tag bad">${fails} failed</span>` : ''}</span></td>
-      <td class="n ${sched || a.needs_reconnect ? '' : 'z'}" title="${sched ? '' : 'Nothing scheduled in the next 7 days'}">${sched}</td><td class="n">${out.length}</td>
+      <td class="n ${sched || a.needs_reconnect ? '' : 'z'}" title="${sched ? '' : 'Nothing scheduled in the next 7 days'}">${sched}</td><td class="n">${sa ? sa.published : '–'}</td>
       <td class="n">${num(v)}</td><td class="n ${sa?.change > 0 ? 'up' : sa?.change < 0 ? 'dn' : ''}">${sa?.change == null ? '–' : signed(sa.change)}</td></tr>`; }).join('');
-  const accCard = `<section class="panel oacc"><header><h2>By account</h2><span class="note">next and last 7 days</span><a href="#analytics">Analytics</a></header>
+  const accCard = `<section class="panel oacc"><header><h2>By account</h2><span class="note">scheduled next 7 days · results ${days ? `last ${days} days` : 'all time'}</span><a href="#analytics">Analytics</a></header>
     <table class="atab"><thead><tr><th>Account</th><th class="n">Scheduled</th><th class="n">Published</th><th class="n">Views</th><th class="n">Followers</th></tr></thead><tbody>${rows}</tbody></table></section>`;
 
-  // Best of the last 7 days by views (or engagement where views are not shared), else the latest.
-  const scored = cur.filter(p => p.stats).sort((x, y) => (y.stats.views || 0) - (x.stats.views || 0) || engOf(y.stats) - engOf(x.stats));
+  // Best of the period by views (or engagement where views are not shared), else the latest.
+  const scored = (st?.top || []).filter(p => p.stats).sort((x, y) => (y.stats.views || 0) - (x.stats.views || 0) || engOf(y.stats) - engOf(x.stats));
   const top = (scored.length ? scored : pub.slice().sort((x, y) => y.scheduled_at - x.scheduled_at)).slice(0, 3);
   const ttile = p => `<button class="tp" data-open="${p.id}"><span class="im">${thumb(p)}<span class="pbadge">${appIcon(p.platform || 'tiktok', 20)}</span></span>
     <b>${p.stats?.views != null ? `${num(p.stats.views)} views` : p.stats ? `${num(engOf(p.stats))} engagements` : fmt(p.scheduled_at, { month: 'short', day: 'numeric' })}</b>
     <span>${who(p)}</span></button>`;
-  const topCard = `<section class="panel otop"><header><h2>${scored.length ? 'Top posts' : 'Recently published'}</h2><span class="note">${scored.length ? 'last 7 days' : ''}</span><a href="#analytics">See all</a></header>
+  const topCard = `<section class="panel otop"><header><h2>${scored.length ? 'Top posts' : 'Recently published'}</h2><span class="note">${scored.length ? (days ? `last ${days} days` : 'all time') : ''}</span><a href="#analytics">See all</a></header>
     ${top.length ? `<div class="tops">${top.map(ttile).join('')}</div>`
       : `<div class="snone"><span>Published posts show here with their numbers.</span><a class="btn sec" href="#compose">${ui('plus', 15)}Create post</a></div>`}</section>`;
 
@@ -713,7 +728,7 @@ function competitorsView(st) {
 const statsAcct = (plat = S.statsPlat || 'all') => { const a = sideAcct() && acct(sideAcct());
   return a && (plat === 'all' || platformOf(a) === plat) ? a.id : ''; };
 const statsQuery = (days, plat, ac) => `/stats?days=${days}&platform=${plat}&brand=${encodeURIComponent(curBrand())}${ac ? `&account=${encodeURIComponent(ac)}` : ''}`;
-async function loadStats(days = S.statsDays || 30, plat = S.statsPlat || 'all') {
+async function loadStats(days = S.statsDays ?? 30, plat = S.statsPlat || 'all') {
   S.statsDays = days; S.statsPlat = plat; S.statsAcct = statsAcct(plat);
   const ac = S.statsAcct, key = `${days}|${plat}|${curBrand()}|${ac}`;
   S.stats = statsCache.get(key) || null;
@@ -827,18 +842,18 @@ function experimentsView() {
 }
 
 function analyticsView() {
-  const st = S.stats, days = S.statsDays || 30, plat = S.statsPlat || 'all';
+  const st = S.stats, days = S.statsDays ?? 30, plat = S.statsPlat || 'all';
   const plats = ORDER.filter(pl => brandAccounts().some(a => platformOf(a) === pl));
   const filters = `<div class="afilters">
     <div class="pchips" role="group" aria-label="Platform">${[['all', 'All platforms'], ...plats.map(pl => [pl, PLATFORM[pl]])].map(([k, l]) =>
       `<button class="pchip ${plat === k ? 'on' : ''}" data-aplat="${k}" aria-pressed="${plat === k}">${k === 'all' ? '' : appIcon(k, 18)}${l}</button>`).join('')}</div>
-    <div class="seg" role="group" aria-label="Period">${[7, 30, 90].map(d => `<button data-days="${d}" class="${d === days ? 'on' : ''}" aria-pressed="${d === days}">${d} days</button>`).join('')}</div></div>`;
+    ${periodSeg(days)}</div>`;
   if (!st) return `${filters}${skKpis(5)}<section class="panel atrend"><div class="chart">${sk('100%', 160)}</div></section><div class="an2"><section class="panel aposts"><header><h2>Posts</h2></header><div class="oscroll">${skRows(6)}</div></section><div class="aside"><section class="panel ocard"><header><h2>Followers</h2></header><div class="oscroll">${skRows(3)}</div></section></div></div>`;
   if (st.err) return `${filters}<div class="panel empty"><b>Couldn't load the numbers.</b>${esc(st.err)}</div>`;
 
   const T = st.totals, F = st.followers;
   const P = st.previous?.totals || {};
-  const delta = (v, pv) => { if (v == null) return ['not shared yet', '']; if (!pv) return [st.tracked ? `${num(Math.round(v / st.tracked))} per post` : `no posts in the previous ${days} days`, ''];
+  const delta = (v, pv) => { if (v == null) return ['not shared yet', '']; if (!pv) return [st.tracked ? `${num(Math.round(v / st.tracked))} per post` : days ? `no posts in the previous ${days} days` : 'since the first post', ''];
     const pct = Math.round((v - pv) / pv * 100); return [`${pct > 0 ? '↑' : pct < 0 ? '↓' : '='} ${Math.abs(pct)}%<span class="vs"> vs previous ${days} days</span>`, pct > 0 ? 'up' : pct < 0 ? 'down' : '']; };
   const kpis = [['Views', T.views], ['Likes', T.likes], ['Comments', T.comments], ['Shares', T.shares]]
     .map(([l, v]) => [l, v == null ? '–' : num(v), ...delta(v, P[l.toLowerCase()])])
@@ -900,7 +915,7 @@ function analyticsView() {
     st.facebook_limited && (plat === 'all' || plat === 'facebook') && `Facebook Pages connected before post numbers were added need one reconnect.${can('admin') ? ' <a href="/api/auth/meta/start?add=1">Reconnect Facebook</a>' : ''}`,
   ].filter(Boolean);
 
-  const fch = F.change == null ? '' : `<small class="${F.change > 0 ? 'up' : F.change < 0 ? 'down' : ''}">${signed(F.change)} in ${days} days</small>`;
+  const fch = F.change == null ? '' : `<small class="${F.change > 0 ? 'up' : F.change < 0 ? 'down' : ''}">${signed(F.change)} ${days ? `in ${days} days` : 'since the first post'}</small>`;
   return `${filters}
     <div class="kpis five">${kpis.map(([l, v, n, c, parts = '']) => `<div class="kpi"><span>${l}</span><b>${v}</b><small class="${c}">${n}</small>${parts}</div>`).join('')}</div>
     <section class="panel atrend"><header><h2>Trend</h2><span class="note">by publish day</span>
@@ -910,7 +925,7 @@ function analyticsView() {
       <section class="panel aposts"><header><h2>Posts</h2><span class="note">${st.published} published</span>
         <div class="seg" role="group" aria-label="Sort posts">${SORTS.map(([k, l]) => `<button data-asort="${k}" class="${k === sort ? 'on' : ''}" aria-pressed="${k === sort}">${l}</button>`).join('')}</div></header>
         ${posts.length ? `<div class="phead"><span>Post</span><span class="scols">${['views', 'likes', 'comments', 'shares'].map(k => `<span title="${METRIC[k]}">${ui(STAT_ICON[k], 13)}</span>`).join('')}</span></div>
-          <div class="list">${posts.map(row).join('')}</div>` : `<div class="cempty2">No posts published in the last ${days} days.</div>`}
+          <div class="list">${posts.map(row).join('')}</div>` : `<div class="cempty2">No posts published ${days ? `in the last ${days} days` : 'yet'}.</div>`}
         ${posts.length && !st.tracked ? '<p class="note pnote">Numbers show a few hours after a post goes out.</p>' : ''}</section>
       <div class="aside">
         ${warming.length ? `<section class="panel ocard"><header><h2>Warm-up</h2><span class="note">last 10 posts' views</span></header>
@@ -3124,7 +3139,8 @@ function bind() {
   on('#at', 'change', e => { S.at = e.target.value; render(); });
   on('#go', 'click', submit);
   on('#savedraft', 'click', saveDraft);
-  on('[data-days]', 'click', e => loadStats(Number(e.currentTarget.dataset.days)));
+  on('[data-days]', 'click', e => { const d = Number(e.currentTarget.dataset.days);
+    if (S.view === 'analytics') loadStats(d); else { S.statsDays = d; render(); } });
   on('#expby', 'change', e => { S.expBy = e.target.value; S.expOpen = null; loadExperiments(); });
   on('[data-xplat]', 'click', e => { S.expPlat = e.currentTarget.dataset.xplat; loadExperiments(); });
   on('[data-xage]', 'click', e => { S.expAge = e.currentTarget.dataset.xage; loadExperiments(); });

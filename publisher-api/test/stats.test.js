@@ -124,6 +124,19 @@ describe('getStats', () => {
     expect(one.published).toBe(1);
     expect(one.totals).toEqual({ likes: 3, comments: 1, shares: 2 });
     expect(one.accounts.map(a => a.id)).toEqual(['fb1']);
+    expect(s.accounts.find(a => a.id === 'ig1')).toMatchObject({ published: 1, views: 500 });
+    expect(s.accounts.find(a => a.id === 'tt1')).toMatchObject({ published: 1, views: null });
+  });
+
+  it('all time: from the first published post, with no previous period', async () => {
+    await account('ig1', 'instagram');
+    await post('a', 'ig1', T - 86400, { stats: { likes: 10, views: 500 }, statsAt: T - 60 });
+    await post('old', 'ig1', T - 200 * 86400, { stats: { likes: 99, views: 40 }, statsAt: T - 60 });
+    const s = await getStats(env, 'ws1', 0, T);
+    expect(s).toMatchObject({ days: 0, span: 201, published: 2, previous: null, totals: { likes: 109, views: 540 } });
+    expect(s.series).toHaveLength(201);
+    expect(s.accounts[0]).toMatchObject({ published: 2, views: 540 });
+    await expect(getStats(env, 'ws1', 14, T)).rejects.toThrow(/all time/);
   });
 
   it('shows nothing from another workspace or outside a member\'s brands', async () => {

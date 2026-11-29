@@ -149,17 +149,17 @@ http.createServer(async (q, r) => {
     return j({ by, age: u.searchParams.get('age') || 'latest', days: 90, posts: groups.reduce((n, x) => n + x.posts, 0), groups,
       group_keys: ['account', 'platform', 'brand', 'folder', 'batch', 'hook', 'version'], tags: { batch: ['series 1', 'series 2', 'series 6'], hook: ['feature', 'problem'], version: ['refined'] },
       note: 'Latest numbers: older posts have had longer to grow. Use age 24h, 3d or 7d for a fair comparison.' }); }
-  if (p === '/api/v1/stats') { const d = Number(u.searchParams.get('days') || 30), plat = u.searchParams.get('platform') || 'all';
+  if (p === '/api/v1/stats') { const d0 = Number(u.searchParams.get('days') ?? 30), d = d0 || 120, k = d0 ? d / 30 : 6, plat = u.searchParams.get('platform') || 'all';
     const br = u.searchParams.get('brand') || 'all', inB = a => br === 'all' || (br === 'none' ? !a.brand_id : a.brand_id === br);
     const accs = me.accounts.filter(a => (plat === 'all' || a.platform === plat) && inB(a));
     const top = posts.filter(x => x.stats && (plat === 'all' || x.platform === plat) && inB(acc(x.account_id)));
     const series = [...Array(d)].map((_, i) => { const day = new Date((now() - (d - 1 - i) * 86400) * 1000).toISOString().slice(0, 10);
       return { day, posts: i % 3 ? 0 : 1, views: i % 3 ? 0 : 800 + (i * 137) % 900, engagement: i % 3 ? 0 : 40 + (i * 53) % 120, followers: 1700 + Math.round(i * 140 / d) + (i % 5) }; });
-    return j({ days: d, platform: plat, published: top.length, tracked: top.length, updated_at: now() - 5400,
-      totals: plat === 'facebook' ? {} : { views: 17210, likes: 1090, comments: 67, shares: 26 }, previous: { published: 2, totals: { views: 12400, likes: 1210, comments: 50, shares: 26 } }, followers: { total: 1842, change: 37 }, series,
+    return j({ days: d0, span: d, platform: plat, published: Math.round(top.length * k), tracked: top.length, updated_at: now() - 5400,
+      totals: plat === 'facebook' ? {} : { views: Math.round(17210 * k), likes: Math.round(1090 * k), comments: 67, shares: 26 }, previous: d0 === 0 ? null : { published: 2, totals: { views: 12400, likes: 1210, comments: 50, shares: 26 } }, followers: { total: 1842, change: 37 }, series,
       by_platform: ['tiktok', 'instagram', 'facebook'].filter(pl => plat === 'all' || pl === plat).map((pl, i) => ({ platform: pl, posts: 3 - i, views: pl === 'facebook' ? null : 9000 - i * 3000, likes: pl === 'facebook' ? null : 700 - i * 200, comments: null, shares: null, followers: [412, 650, 780][i] })),
       platforms: ['tiktok', 'instagram', 'facebook'],
-      accounts: accs.map(a => ({ id: a.id, username: a.username, platform: a.platform, avatar_url: '', followers: 300 + a.id.charCodeAt(1) * 7, change: a.id === 'a2' ? 12 : 0, limited: a.id === 'a5',
+      accounts: accs.map(a => ({ id: a.id, username: a.username, platform: a.platform, avatar_url: '', followers: 300 + a.id.charCodeAt(1) * 7, change: a.id === 'a2' ? 12 : 0, published: Math.round(3 * k), views: Math.round(4000 * k), limited: a.id === 'a5',
         warmup: [{ stage: 'new', days: 1, posts: 1, views: [], median: null, next: 'Post once a day this first week. Scroll your niche for a few minutes before and after each post.' },
           { stage: 'warming', days: 6, posts: 6, views: [0, 12, 30, 25, 80, 140], median: 30, next: 'Views are climbing. Keep posting daily.' },
           { stage: 'ready', days: 21, posts: 18, views: [180, 240, 210, 400, 320, 260, 510, 300, 280, 350], median: 320, next: 'Warmed up. Post your best formats and test new hooks.' },
