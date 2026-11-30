@@ -56,11 +56,11 @@ button{cursor:pointer}
 .me{display:flex;align-items:center;gap:10px;padding:12px 8px 2px;border-top:1px solid var(--line-2);margin-top:8px}
 .me .av-me{width:30px;height:30px;border-radius:50%;background:#DDE3F5;color:#33407A;display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
 .me div{font-size:13px;line-height:1.3;min-width:0}
-.me div b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me div b{display:block;font-weight:600;overflow-wrap:anywhere}
 .me{position:sticky;bottom:-18px;margin-bottom:-18px;padding-bottom:16px;background:var(--surface);z-index:1}
 .me div{flex:1}
 .me div small{color:var(--mute);font-size:12px;white-space:nowrap}
-.meout{display:flex;align-items:center;gap:6px;flex:none;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:9px;color:var(--graphite);font-size:12.5px;font-weight:600;text-decoration:none}
+.meout{display:flex;align-items:center;justify-content:center;flex:none;width:34px;height:32px;padding:0;border:1px solid var(--line);border-radius:9px;color:var(--graphite);font-size:12.5px;font-weight:600;text-decoration:none}
 .meout:hover{background:var(--danger-tint);color:var(--danger);border-color:transparent}
 
 .main{min-width:0;padding:28px 36px 64px}

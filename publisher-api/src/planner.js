@@ -74,7 +74,7 @@ export function parseWhen(v, tz) {
 export async function workspaceInfo(env, ws) {
   const row = await env.DB.prepare('SELECT name, timezone, slots, ai_review FROM workspaces WHERE id = ?').bind(ws).first();
   return { name: row?.name || 'My workspace', timezone: row?.timezone || 'UTC', timezone_set: !!row?.timezone,
-    slots: parseSlots(row?.slots), review: row ? !!row.ai_review : true };
+    slots: parseSlots(row?.slots), review: row ? !!row.ai_review : false };
 }
 
 // A brand by id or by name (any case); 'none' or null means accounts in no brand.

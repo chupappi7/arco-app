@@ -11,6 +11,7 @@ import { HttpError, now, cookie } from './http.js';
 import { mailerFor, codeMail, inviteMail } from './email.js';
 import { SESSION_TTL } from './limits.js';
 import { cleanSlots } from './slots.js';
+import { isBlocked } from './admin.js';
 
 const ROLES = ['owner', 'admin', 'member'];
 const MAX_OWNED = 10;
@@ -42,6 +43,8 @@ function sameText(a, b) {
 // Always answers the same way, so it cannot be used to learn who has an account.
 export async function startEmail(env, body) {
   const email = normEmail(body?.email);
+  // A blocked address gets the same answer, and no code.
+  if (await isBlocked(env, 'email', email)) return { ok: true };
   const t = now();
   const code = sixDigits();
   // Count and insert in one statement, so parallel requests cannot all slip
@@ -96,6 +99,7 @@ export async function newSession(env, userId, ws) {
 // members yet. Verifying an email from it makes that person its owner.
 export async function verifyEmail(env, { email: raw, code, legacy_session }) {
   const email = normEmail(raw);
+  if (await isBlocked(env, 'email', email)) throw new HttpError(403, 'This email cannot sign in to ARCO Publisher.', 'blocked');
   await checkCode(env, email, code);
   const t = now();
   let user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
@@ -138,19 +142,21 @@ export async function sessionCaller(env, sessionId) {
   if (!s.user_id) {
     const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM memberships WHERE workspace_id = ?').bind(s.workspace_id).first();
     if (n > 0) return null;   // claimed since; sign in with email
-    return { ws: s.workspace_id, userId: null, role: 'owner', scope: null, via: 'legacy', sessionHash: idHash };
+    const w = await env.DB.prepare('SELECT suspended_at FROM workspaces WHERE id = ?').bind(s.workspace_id).first();
+    return { ws: s.workspace_id, userId: null, role: 'owner', scope: null, via: 'legacy', sessionHash: idHash, suspended: !!w?.suspended_at };
   }
-  let m = await env.DB.prepare('SELECT workspace_id, role, brand_ids FROM memberships WHERE user_id = ? AND workspace_id = ?')
-    .bind(s.user_id, s.workspace_id).first();
+  const MEMBER = `SELECT m.workspace_id, m.role, m.brand_ids, w.suspended_at FROM memberships m
+      JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ?`;
+  let m = await env.DB.prepare(`${MEMBER} AND m.workspace_id = ?`).bind(s.user_id, s.workspace_id).first();
   if (!m) {
     // Removed from that workspace: fall back to another, or a fresh one.
-    m = await env.DB.prepare('SELECT workspace_id, role, brand_ids FROM memberships WHERE user_id = ? ORDER BY created_at LIMIT 1')
-      .bind(s.user_id).first();
-    if (!m) m = { workspace_id: await createWorkspace(env, s.user_id), role: 'owner', brand_ids: null };
+    m = await env.DB.prepare(`${MEMBER} ORDER BY m.created_at LIMIT 1`).bind(s.user_id).first();
+    if (!m) m = { workspace_id: await createWorkspace(env, s.user_id), role: 'owner', brand_ids: null, suspended_at: null };
     await env.DB.prepare('UPDATE sessions SET workspace_id = ? WHERE id_hash = ?').bind(m.workspace_id, idHash).run();
   }
   return { ws: m.workspace_id, userId: s.user_id, role: m.role,
-    scope: m.role === 'member' && m.brand_ids ? JSON.parse(m.brand_ids) : null, via: 'session', sessionHash: idHash };
+    scope: m.role === 'member' && m.brand_ids ? JSON.parse(m.brand_ids) : null, via: 'session', sessionHash: idHash,
+    suspended: !!m.suspended_at };
 }
 
 export async function callerFor(env, req) {
@@ -159,7 +165,7 @@ export async function callerFor(env, req) {
   const key = auth.startsWith('Key ') ? auth.slice(4).trim() : auth.startsWith('Bearer apk_') ? auth.slice(7).trim() : null;
   if (key) {
     // An API key acts as an admin of its workspace (it cannot manage people).
-    const row = await env.DB.prepare('SELECT id, api_key_used_at FROM workspaces WHERE api_key_hash = ?')
+    const row = await env.DB.prepare('SELECT id, api_key_used_at, suspended_at FROM workspaces WHERE api_key_hash = ?')
       .bind(await sha256Hex(key)).first();
     if (!row) return null;
     // "Last used" for the page; written at most every five minutes.
@@ -167,7 +173,7 @@ export async function callerFor(env, req) {
     if (!row.api_key_used_at || row.api_key_used_at < t - 300) {
       await env.DB.prepare('UPDATE workspaces SET api_key_used_at = ? WHERE id = ?').bind(t, row.id).run();
     }
-    return { ws: row.id, userId: null, role: 'admin', scope: null, via: 'key' };
+    return { ws: row.id, userId: null, role: 'admin', scope: null, via: 'key', suspended: !!row.suspended_at };
   }
   return sessionCaller(env, cookie(req, 'tt_sid'));
 }

@@ -7,7 +7,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..', 'public'), PORT = Number(process.env.PORT) || 4777;
 const now = () => Math.floor(Date.now() / 1000), H = h => now() + Math.round(h * 3600);
 const me = {
-  user: { id: 'u1', email: 'thinh@arco.app' }, needs_email: false,
+  user: { id: 'u1', email: 'thinh@arco.app' }, needs_email: false, site_admin: true,
   workspace: { id: 'ws1', name: 'ARCO Agency', timezone: null, slots: { days: [1, 2, 3, 4, 5], times: ['12:30', '18:00'] }, role: 'owner', brand_scope: null },
   workspaces: [{ id: 'ws1', name: 'ARCO Agency', role: 'owner' }, { id: 'ws2', name: 'Side project', role: 'owner' }],
   accounts: [
@@ -79,6 +79,26 @@ const svg = id => { const n = [...id].reduce((s, c) => s + c.charCodeAt(0), 0); 
   return `<svg xmlns='http://www.w3.org/2000/svg' width='400' height='500'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='hsl(${h[0]},60%,78%)'/><stop offset='1' stop-color='hsl(${h[1]},42%,42%)'/></linearGradient></defs><rect width='400' height='500' fill='url(#g)'/></svg>`; };
 const media = {}, tickets = {};
 const body = q => new Promise(r => { let b = ''; q.on('data', d => b += d); q.on('end', () => { try { r(JSON.parse(b || '{}')); } catch { r({}); } }); });
+let adm = [
+  { id: 'ws_a1b2c3d4', name: 'ARCO Agency', created_at: now() - 60 * 86400, suspended_at: null, suspended_reason: null, api_key_used_at: now() - 600,
+    owner_email: 'owner@arco.test', members: 2, last_seen_at: now() - 3600, accounts: 8, platforms: ['tiktok', 'instagram', 'facebook'], queued: 22, published_7d: 70, failed_7d: 1 },
+  { id: 'ws_k3v1n000', name: 'Niche network', created_at: now() - 2 * 86400, suspended_at: null, suspended_reason: null, api_key_used_at: null,
+    owner_email: 'kevin@example.test', members: 1, last_seen_at: now() - 7200, accounts: 5, platforms: ['tiktok'], queued: 16, published_7d: 51, failed_7d: 3 },
+  { id: 'ws_old00001', name: 'Spam test', created_at: now() - 20 * 86400, suspended_at: now() - 5 * 86400, suspended_reason: 'mass AI posts',
+    owner_email: 'spam@example.test', members: 1, last_seen_at: now() - 6 * 86400, accounts: 1, platforms: ['tiktok'], queued: 0, published_7d: 0, failed_7d: 0 },
+];
+let blocks = [{ kind: 'email', value: 'spam@example.test', note: 'workspace ws_old00001: mass AI posts', created_at: now() - 5 * 86400 }];
+const admDetail = w => ({ workspace: { id: w.id, name: w.name, timezone: 'America/New_York', created_at: w.created_at, suspended_at: w.suspended_at,
+    suspended_reason: w.suspended_reason, has_api_key: !!w.api_key_used_at, api_key_used_at: w.api_key_used_at },
+  members: [{ email: w.owner_email, role: 'owner', last_seen_at: w.last_seen_at, blocked: blocks.some(b => b.value === w.owner_email) }],
+  accounts: Array.from({ length: Math.min(w.accounts, 5) }, (_, i) => ({ id: 'a' + i, platform: w.platforms[i % w.platforms.length], open_id: 'open-' + i,
+    username: ['gymgrind', 'moneytips', 'studyhacks', 'dogtraining', 'stoicdaily'][i], display_name: '', needs_reconnect: i === 3 ? 1 : 0, connected_at: w.created_at,
+    blocked: false, published: 10 + i * 3 })),
+  posts: Array.from({ length: 6 }, (_, i) => ({ id: 'p' + i, status: ['queued', 'queued', 'published', 'published', 'failed', 'published'][i],
+    scheduled_at: now() + (2 - i) * 7200, updated_at: now(), post_url: i === 2 ? 'https://example.com/p' : null,
+    fail_reason: i === 4 ? 'TikTok rejected the post: spam risk' : null, source: i === 1 ? 'ai' : null,
+    caption: ['5 habits that changed my mornings', 'the 50/30/20 rule explained', 'how i study 6 hours a day', 'stop your dog pulling in 3 days', 'marcus aurelius on discipline', 'gym split for beginners'][i],
+    platform: 'tiktok', username: 'gymgrind' })) });
 http.createServer(async (q, r) => {
   const u = new URL(q.url, 'http://x'), p = u.pathname, j = (o, s = 200) => { r.statusCode = s; r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify(o)); };
   const cookie = q.headers.cookie || '', empty = cookie.includes('empty=1'), quiet = cookie.includes('quiet=1');
@@ -90,6 +110,24 @@ http.createServer(async (q, r) => {
   if (p === '/api/v1/me') return j(empty ? { ...me, accounts: [], brands: [], workspace: { ...me.workspace, slots: null } }
     : cookie.includes('noslots=1') ? { ...me, workspace: { ...me.workspace, slots: null } }
     : cookie.includes('oldkey=1') ? { ...me, api_key_set: true, api_key_copyable: false, api_key_hint: null, api_key_used_at: now() - 2460 } : me);
+  // Site admin (admin.html). Cookie notadmin=1 shows what anyone else sees.
+  if (p.startsWith('/api/v1/admin/') && cookie.includes('notadmin=1')) return j({ error: 'Not found' }, 404);
+  if (p === '/api/v1/admin/overview') return j({ totals: { workspaces: adm.length, suspended: adm.filter(w => w.suspended_at).length, users: 5, accounts: 14,
+    queued: 38, published_7d: 121, failed_7d: 4 }, workspaces: adm });
+  if (/^\/api\/v1\/admin\/workspaces\/[\w-]+$/.test(p)) { const w = adm.find(x => x.id === p.split('/').pop()); return w ? j(admDetail(w)) : j({ error: 'Workspace not found' }, 404); }
+  if (/^\/api\/v1\/admin\/workspaces\/[\w-]+\/(suspend|unsuspend|delete)$/.test(p)) {
+    const [, , , , , id, what] = p.split('/'), w = adm.find(x => x.id === id), o = await body(q);
+    if (!w) return j({ error: 'Workspace not found' }, 404);
+    if (what === 'delete') { if (o.confirm !== id) return j({ error: 'Send confirm: the workspace id, to delete it' }, 400); adm = adm.filter(x => x !== w); return j({ ok: true }); }
+    if (what === 'suspend') { w.suspended_at = now(); w.suspended_reason = o.reason || null;
+      if (o.block_emails) blocks.unshift({ kind: 'email', value: w.owner_email, note: 'workspace ' + id, created_at: now() });
+      if (o.block_accounts) blocks.unshift({ kind: 'account', value: 'open-' + id, note: 'workspace ' + id, created_at: now() }); }
+    else { w.suspended_at = null; w.suspended_reason = null; }
+    return j(admDetail(w)); }
+  if (p === '/api/v1/admin/blocks' && q.method === 'GET') return j({ blocks });
+  if (p === '/api/v1/admin/blocks') { const o = await body(q); if (!o.value) return j({ error: 'value is required' }, 400);
+    blocks.unshift({ kind: o.kind, value: o.value, note: o.note || null, created_at: now() }); return j({ blocks }); }
+  if (p === '/api/v1/admin/blocks/remove') { const o = await body(q); blocks = blocks.filter(b => !(b.kind === o.kind && b.value === o.value)); return j({ blocks }); }
   if (p.startsWith('/fake/')) { r.setHeader('Content-Type', 'image/svg+xml'); return r.end(svg(p)); }
   if (p === '/api/v1/posts' && q.method === 'GET') return j({ posts: empty ? [] : quiet ? posts.filter(x => x.status === 'published' || x.status === 'failed').slice(0, 3).map((x, i) => i === 1 ? { ...x, username: '' } : x) : posts.filter(x => x.status !== 'draft') });
   if (p === '/api/v1/posts' && q.method === 'POST') { const o = await body(q), id = 'n' + Math.random().toString(16).slice(2, 8);

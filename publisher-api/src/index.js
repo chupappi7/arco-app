@@ -22,6 +22,8 @@ import { refreshStats, getStats, STATS_PER_TICK } from './stats.js';
 import { listBrands, createBrand, renameBrand, deleteBrand, assign } from './brands.js';
 import { listCompetitors, addCompetitor, removeCompetitor, refreshCompetitors } from './competitors.js';
 import { listNotifications, markSeen, runNotifications } from './notifications.js';
+import { needSiteAdmin, adminEmails, assertActive, adminOverview, adminWorkspace, suspendWorkspace, unsuspendWorkspace,
+  adminDeleteWorkspace, listBlocks, addBlock, removeBlock } from './admin.js';
 
 async function me(req, env, { who }) {
   const ws = who.ws;
@@ -29,6 +31,7 @@ async function me(req, env, { who }) {
   const user = who.userId ? await env.DB.prepare('SELECT email FROM users WHERE id = ?').bind(who.userId).first() : null;
   return json({
     user: user ? { id: who.userId, email: user.email } : null,
+    site_admin: !!user && who.via === 'session' && adminEmails(env).includes(user.email),
     // A workspace from before email sign-in: the page asks for an email.
     needs_email: who.via === 'legacy',
     workspace: { id: ws, name: row?.name || 'My workspace', timezone: row?.timezone || null, slots: row?.slots ? JSON.parse(row.slots) : null, role: who.role, brand_scope: who.scope },
@@ -42,7 +45,7 @@ async function me(req, env, { who }) {
     api_key_at: row?.api_key_hash ? row.api_key_at || null : null,
     api_key_used_at: row?.api_key_hash ? row.api_key_used_at || null : null,
     api_key_copyable: !!row?.api_key_copyable,
-    ai_review: row ? !!row.ai_review : true,
+    ai_review: row ? !!row.ai_review : false,
     limits: { accounts: L.MAX_ACCOUNTS, queued: L.MAX_QUEUED, images: L.MAX_IMAGES,
               image_bytes: L.MAX_IMAGE_BYTES, workspace_bytes: L.MAX_WORKSPACE_BYTES,
               min_lead_seconds: L.MIN_LEAD_SECONDS, ig_images: L.IG_MAX_IMAGES, ig_caption: L.IG_MAX_CAPTION,
@@ -59,11 +62,21 @@ async function me(req, env, { who }) {
 
 const body = req => readJson(req);
 
-// [method, pattern, handler, access]. access is 'public', 'internal', or the
-// lowest role allowed: 'member', 'admin', 'owner'. Handlers get `who`
+// [method, pattern, handler, access]. access is 'public', 'internal', 'site'
+// (the site admin), or the lowest role allowed: 'member', 'admin', 'owner'. Handlers get `who`
 // ({ ws, userId, role, scope }) and pass it, not a bare workspace id, to
 // anything that reads accounts or posts, so brand limits apply everywhere.
 export const ROUTES = [
+  // The site admin (ADMIN_EMAILS), across every workspace. Answers 404 to anyone else.
+  ['GET', '/v1/admin/overview', async (req, env) => json(await adminOverview(env)), 'site'],
+  ['GET', '/v1/admin/workspaces/:id', async (req, env, { params }) => json(await adminWorkspace(env, params.id)), 'site'],
+  ['POST', '/v1/admin/workspaces/:id/suspend', async (req, env, { params }) => json(await suspendWorkspace(env, params.id, await body(req))), 'site'],
+  ['POST', '/v1/admin/workspaces/:id/unsuspend', async (req, env, { params }) => json(await unsuspendWorkspace(env, params.id)), 'site'],
+  ['POST', '/v1/admin/workspaces/:id/delete', async (req, env, { params }) => json(await adminDeleteWorkspace(env, params.id, await body(req))), 'site'],
+  ['GET', '/v1/admin/blocks', async (req, env) => json(await listBlocks(env)), 'site'],
+  ['POST', '/v1/admin/blocks', async (req, env) => json(await addBlock(env, await body(req))), 'site'],
+  ['POST', '/v1/admin/blocks/remove', async (req, env) => json(await removeBlock(env, await body(req))), 'site'],
+
   ['POST', '/internal/oauth', async (req, env, { tk }) => json(await oauthIntake(env, tk, await body(req))), 'internal'],
   ['POST', '/internal/meta-oauth', async (req, env) => json(await metaIntake(env, metaFor(env), await body(req))), 'internal'],
   ['POST', '/internal/ig-oauth', async (req, env) => json(await igIntake(env, metaFor(env), await body(req))), 'internal'],
@@ -216,7 +229,12 @@ export default {
         if (access !== 'public' && access !== 'internal') {
           const who = await callerFor(env, req);
           if (!who) return json({ error: 'Sign in first' }, 401, url.pathname === '/mcp' ? { 'WWW-Authenticate': 'Bearer realm="ARCO Publisher"' } : {});
-          need(who, access);
+          if (access === 'site') await needSiteAdmin(env, who);
+          else {
+            need(who, access);
+            // A suspended workspace can still sign out and see that it is suspended.
+            if (url.pathname !== '/v1/logout' && url.pathname !== '/v1/logout-all') assertActive(who);
+          }
           context.who = who;
         }
         return await handler(req, env, context);

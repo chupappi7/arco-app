@@ -235,7 +235,7 @@ async function fileNewAccounts() {
 }
 function saveTargets() { try { localStorage.setItem(SAVED, JSON.stringify(S.targets)); } catch {} }
 
-const VIEWS = ['overview', 'compose', 'library', 'calendar', 'analytics', 'experiments', 'drafts', 'accounts', 'ai', 'settings'];
+const VIEWS = ['overview', 'compose', 'library', 'calendar', 'analytics', 'experiments', 'accounts', 'ai', 'settings'];
 const phone = () => matchMedia('(max-width:639px)').matches;
 function route() {
   S.view = (location.hash || '#overview').slice(1);
@@ -258,6 +258,7 @@ function route() {
 
 // UI icons: one stroke weight everywhere.
 const UI = {
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>',
   spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
@@ -295,7 +296,7 @@ function wsBox() {
 
 function menu() {
   const items = [['overview', 'Overview', 'home'], ['compose', 'Schedule', 'edit'], ['library', 'Library', 'image'], ['calendar', 'Calendar', 'cal', S.counts.failed, 'bad'], ['analytics', 'Analytics', 'chart'], ['experiments', 'Experiments', 'flask'],
-    ['drafts', 'Drafts', 'draft', S.counts.drafts], ...(can('admin') ? [['accounts', 'Accounts', 'users']] : []), ['ai', 'AI connect', 'spark']];
+    ...(can('admin') ? [['accounts', 'Accounts', 'users']] : []), ['ai', 'AI connect', 'spark']];
   const email = S.me.user?.email || '';
   return `<a class="brand-row" href="#overview"><img class="logo" src="/apple-touch-icon.png" alt="" width="30" height="30"><b>ARCO Publisher</b></a>
     ${wsBox()}
@@ -304,13 +305,14 @@ function menu() {
     <nav class="nav" aria-label="Main">${items.map(([k, l, i, n, tone]) =>
       `<a href="#${k}" title="${l}" class="${S.view === k ? 'on' : ''}" ${S.view === k ? 'aria-current="page"' : ''}>${ui(i)}<span class="lb">${l}</span>${n ? `<span class="n ${tone || ''}" title="${tone === 'bad' ? `${n} failed in the last 7 days` : `${n} waiting`}">${n}</span>` : ''}</a>`).join('')}</nav>
     <div class="grow"></div>
-    <nav class="nav"><a href="#settings" title="Settings" class="${S.view === 'settings' ? 'on' : ''}">${ui('gear')}<span class="lb">Settings</span></a></nav>
+    <nav class="nav">${S.me.site_admin ? `<a href="/admin.html" title="Site admin">${ui('shield')}<span class="lb">Site admin</span></a>` : ''}
+      <a href="#settings" title="Settings" class="${S.view === 'settings' ? 'on' : ''}">${ui('gear')}<span class="lb">Settings</span></a></nav>
     <div class="me"><span class="av-me">${esc((email[0] || '?').toUpperCase())}</span>
-      <div><b>${esc(email)}</b><small>Signed in</small></div><a class="meout" href="/api/auth/logout" title="Sign out" aria-label="Sign out">${ui('out', 18)}<span>Sign out</span></a></div>`;
+      <div><b title="${esc(email)}">${esc(email).replace('@', '<wbr>@')}</b><small>Signed in</small></div><a class="meout" href="/api/auth/logout" title="Sign out" aria-label="Sign out">${ui('out', 18)}</a></div>`;
 }
 
 // The phone's bar: the four places used most, and More for the rest.
-const MORE = () => [['library', 'Library', 'image'], ['experiments', 'Experiments', 'flask'], ['drafts', 'Drafts', 'draft', S.counts.drafts], ...(can('admin') ? [['accounts', 'Brands & accounts', 'users']] : []),
+const MORE = () => [['library', 'Library', 'image'], ['experiments', 'Experiments', 'flask'], ...(can('admin') ? [['accounts', 'Brands & accounts', 'users']] : []),
   ['ai', 'AI connect', 'spark'], ['settings', 'Settings', 'gear']];
 function tabbar() {
   const t = (k, l, i, n) => `<a href="#${k}" class="${S.view === k ? 'on' : ''}">${ui(i, 20)}${l}${n ? `<span class="tn">${n}</span>` : ''}</a>`;
@@ -321,6 +323,7 @@ function tabbar() {
     `<button type="button" id="morebtn" class="${inMore || S.more ? 'on' : ''}" aria-expanded="${!!S.more}">${ui('menu', 20)}More${waiting ? `<span class="tn n">${waiting}</span>` : ''}</button>` +
     (S.more ? `<div class="msheet-bg" data-moreclose></div><div class="msheet" role="dialog" aria-label="More">
       ${more.map(([k, l, i, n]) => `<a href="#${k}" class="${S.view === k ? 'on' : ''}">${ui(i, 20)}<span>${l}</span>${n ? `<em>${n}</em>` : ''}</a>`).join('')}
+      ${S.me.site_admin ? `<a href="/admin.html">${ui('shield', 20)}<span>Site admin</span></a>` : ''}
       <a href="/api/auth/logout" class="out">${ui('out', 20)}<span>Sign out</span><small>${esc(S.me.user?.email || '')}</small></a></div>` : '');
 }
 
@@ -1123,7 +1126,6 @@ function composeView() {
     ${sharesPlatform() && !S.replaces ? `<label class="spread" title="Accounts on the same platform post one hour apart, so the platform does not treat them as copies"><input type="checkbox" id="spread" ${S.set.spread ? 'checked' : ''}>Space out, 1 h apart</label>` : ''}
     <span class="grow"></span>
     ${need ? `<span class="need">${esc(need)}</span>` : S.status ? `<span class="need ${S.status.kind}">${esc(S.status.text)}</span>` : ''}
-    <button class="btn sec" id="savedraft" ${draftBlocker() || S.busy ? 'disabled' : ''} title="${esc(draftBlocker())}">Save draft</button>
     ${S.targets.length ? `<span class="stack bar" aria-hidden="true">${S.targets.slice(0, 4).map(acct).filter(Boolean).map(a => withBadge(avatar(a.avatar_url, a.username || a.display_name), platformOf(a))).join('')}${S.targets.length > 4 ? `<span class="more">+${S.targets.length - 4}</span>` : ''}</span>` : ''}
     <button class="btn" id="go" ${need || S.busy ? 'disabled' : ''} title="${esc(need || '')}">
       ${S.busy ? 'Working…' : `${S.when === 'later' ? 'Schedule' : S.when === 'queue' ? 'Add to queue' : 'Post now'}${S.targets.length > 1 ? ` · ${S.targets.length}` : ''}`}</button>
@@ -1310,8 +1312,6 @@ function aiView() {
   const owner = can('owner'), admin = can('admin'), keySet = !!S.me.api_key_set, key = S.apiKey;
   const app = CLIENTS.some(x => x[0] === S.aiClient) ? S.aiClient : 'desktop', copyable = !!key || (keySet && S.me.api_key_copyable);
   const unused = (S.folders || []).filter(f => f.status === 'unused' && f.items.length).length;
-  const waiting = (S.drafts || []).filter(d => d.source === 'ai').length;
-  const review = S.me.ai_review !== false;
   const prompts = [
     ['cal', 'Schedule', 'Schedule my newest library post on Sunday at 10 am to my TikTok account.'],
     ['cal', 'Plan', 'Plan next week from my library: one post a day at 6 pm on Instagram. Show me the plan first.'],
@@ -1326,13 +1326,12 @@ function aiView() {
         <h2>Schedule posts by asking your AI</h2>
         <p>Connect Claude or Cursor to ARCO Publisher. Ask in plain words, and it plans captions and times from your library, then schedules them once you say go.</p>
         <ul class="mperks"><li>${ui('edit', 15)}Writes captions from your photos, notes and brand voice</li><li>${ui('cal', 15)}Fills your free posting times</li><li>${ui('check', 15)}You see the plan before anything is scheduled</li></ul>
-        <div class="mappr"><div><b>Approve AI posts first</b><span class="note">${review ? 'Posts your AI schedules wait in Drafts for you' : 'Posts your AI schedules go straight onto the calendar'}${waiting ? ` · <a href="#drafts">${waiting} waiting</a>` : ''}</span></div>
-          ${admin ? `<label class="sw"><input type="checkbox" id="aireview" ${review ? 'checked' : ''} aria-label="Approve AI posts first"><span></span></label>` : ''}</div></div>
+</div>
       <div class="mchat" aria-label="Example conversation">
         <div class="bub me">Schedule my new videos for next week.</div>
         <div class="bub ai"><b>5 posts</b>, Mon to Fri at 6 pm on TikTok and Instagram. Captions are drafted from each video's note. Go?</div>
         <div class="bub me">Go</div>
-        <div class="bub ai">${ui('check', 13)} Scheduled. ${review ? 'They wait in Drafts for your approval.' : 'They are on the calendar.'}</div></div>
+        <div class="bub ai">${ui('check', 13)} Scheduled. They are on the calendar.</div></div>
     </section>
     <section class="panel mpick"><header><h2>Which AI app do you use?</h2><span class="note">The steps below follow your pick.</span></header>
       <div class="mapps" role="tablist">${CLIENTS.map(([id, l]) => `<button role="tab" class="mapp ${app === id ? 'on' : ''}" data-aiclient="${id}" aria-selected="${app === id}">${appTile(id, 30)}<span>${l}</span></button>`).join('')}</div></section>
@@ -2884,8 +2883,6 @@ function settingsView() {
       `${S.apiKey ? `<code class="key">${esc(maskKey(S.apiKey))}</code>${copyBtn(S.apiKey)}<span class="note warn">Copy it now. It won't be shown again.</span>` : ''}<button class="btn sec" id="apikey">${S.me.api_key_set ? 'Create a new key' : 'Create key'}</button>`)}
     ${srow('Schedule with AI', 'Connect Claude or another assistant over MCP. It plans posts from your library folders.',
       '<a class="btn sec" href="#ai">Set up the AI assistant</a>')}
-    ${srow('AI posts need approval', S.me.ai_review !== false ? 'On: posts an AI schedules wait in Drafts until someone approves them.' : 'Off: posts an AI schedules go straight onto the calendar.',
-      `<label class="sw"><input type="checkbox" id="aireview" ${S.me.ai_review !== false ? 'checked' : ''} aria-label="AI posts need approval"><span></span></label>`)}
   </section>`;
   return nav + body;
 }

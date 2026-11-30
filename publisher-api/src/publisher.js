@@ -24,7 +24,9 @@ export async function claimDue(env, t, limit = 25) {
       WHERE status = 'queued' AND id IN (
         SELECT id FROM (SELECT id, next_attempt_at,
             ROW_NUMBER() OVER (PARTITION BY workspace_id ORDER BY next_attempt_at, id) AS rn
-          FROM posts WHERE status = 'queued' AND next_attempt_at <= ?)
+          FROM posts WHERE status = 'queued' AND next_attempt_at <= ?
+            AND workspace_id NOT IN (SELECT id FROM workspaces WHERE suspended_at IS NOT NULL)
+            AND account_id NOT IN (SELECT a.id FROM accounts a JOIN blocks b ON b.kind = 'account' AND b.value = a.open_id))
         WHERE rn <= ? ORDER BY next_attempt_at LIMIT ?)
       RETURNING *`).bind(t, t, PER_WORKSPACE_PER_TICK, limit).all();
   return results.sort((a, b) => a.next_attempt_at - b.next_attempt_at);
@@ -462,7 +464,10 @@ export async function publishNow(env, tk, id, { sleep = ms => new Promise(r => s
     now: clock = now, rounds = 8, every = 3000 } = {}) {
   const t = clock();
   const claimed = await env.DB.prepare(`UPDATE posts SET status = 'publishing', updated_at = ?
-      WHERE id = ? AND status = 'queued' AND next_attempt_at <= ? RETURNING *`).bind(t, id, t).first();
+      WHERE id = ? AND status = 'queued' AND next_attempt_at <= ?
+        AND workspace_id NOT IN (SELECT id FROM workspaces WHERE suspended_at IS NOT NULL)
+        AND account_id NOT IN (SELECT a.id FROM accounts a JOIN blocks b ON b.kind = 'account' AND b.value = a.open_id)
+      RETURNING *`).bind(t, id, t).first();
   if (!claimed) return 'skipped';
   const token = tokenCache(env, tk);
   const r = await start(env, tk, claimed, token, t);

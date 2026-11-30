@@ -2,6 +2,7 @@ import { randomToken, sha256Hex, encrypt, decrypt } from './crypto.js';
 import { HttpError, now, cookie } from './http.js';
 import { MAX_ACCOUNTS, SESSION_TTL } from './limits.js';
 import { sessionCaller, need } from './users.js';
+import { assertActive, assertAccountsAllowed } from './admin.js';
 
 const SIGN_IN_FIRST = 'Sign in to ARCO Publisher with your email first, then connect accounts from the Accounts tab.';
 
@@ -10,6 +11,7 @@ async function connector(env, sessionId) {
   const who = sessionId ? await sessionCaller(env, sessionId) : null;
   if (!who) throw new HttpError(401, SIGN_IN_FIRST);
   need(who, 'admin');
+  assertActive(who);
   return who;
 }
 
@@ -69,6 +71,7 @@ export async function oauthIntake(env, tk, { code, code_verifier, redirect_uri, 
   if (redirect_uri !== env.REDIRECT_URI) throw new HttpError(400, 'unexpected redirect_uri');
 
   const tokens = await tk.exchangeCode({ code, codeVerifier: code_verifier, redirectUri: redirect_uri });
+  await assertAccountsAllowed(env, [tokens.open_id]);
   const info = await tk.creatorInfo(tokens.access_token);
   const t = now();
   const existing = await env.DB.prepare('SELECT id, workspace_id, can_sign_in FROM accounts WHERE open_id = ?')
@@ -78,7 +81,7 @@ export async function oauthIntake(env, tk, { code, code_verifier, redirect_uri, 
   // TikTok account a workspace was created with before email sign-in existed
   // may still open it, until its owner adds an email.
   const who = session_id ? await sessionCaller(env, session_id) : null;
-  if (who) need(who, 'admin');
+  if (who) { need(who, 'admin'); assertActive(who); }
   let ws = who?.ws || null;
   const adding = !!ws;
   if (adding) {
@@ -98,6 +101,8 @@ export async function oauthIntake(env, tk, { code, code_verifier, redirect_uri, 
     const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM memberships WHERE workspace_id = ?').bind(existing.workspace_id).first();
     if (n > 0) throw new HttpError(401, 'This workspace now signs in with email. Use "Continue with email".');
     ws = existing.workspace_id;
+    const w = await env.DB.prepare('SELECT suspended_at FROM workspaces WHERE id = ?').bind(ws).first();
+    assertActive({ suspended: !!w?.suspended_at });
   }
 
   const enc = await encrypt(tokens.refresh_token, env.TOKEN_KEY);
@@ -123,6 +128,7 @@ export async function oauthIntake(env, tk, { code, code_verifier, redirect_uri, 
 // account (and its posting rights) out of someone else's workspace.
 async function metaWorkspace(env, { sessionId, openIds }) {
   const who = await connector(env, sessionId);
+  await assertAccountsAllowed(env, openIds);
   const marks = openIds.map(() => '?').join(',');
   const { results: existing } = await env.DB.prepare(
     `SELECT id, workspace_id, open_id FROM accounts WHERE open_id IN (${marks})`).bind(...openIds).all();
