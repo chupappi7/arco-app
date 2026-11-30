@@ -832,7 +832,7 @@ function warmupView() {
       <p>Every platform's safety system treats a new account that starts posting from an app as a ${hl('bot', 'bad')}. It gets ${hl('0 views', 'bad')} on everything, and often stays there. Warm it up ${hl('by hand')} first, then connect it here.</p></div></section>
     <div class="wtimes">
       ${time('4', 'weeks', `${icon('tiktok', 14)} TikTok`, `${hl('1 hour a day')}, every day, before connecting.`)}
-      ${time('1–2', 'weeks', `${icon('instagram', 14)}${icon('facebook', 14)}${icon('threads', 14)}${icon('youtube', 14)} Instagram, Facebook, Threads, YouTube`, `Use it by hand and ${hl('post 1 a day')} from the app.`)}
+      ${time('1–2', 'weeks', `${icon('instagram', 14)}${icon('facebook', 14)}${icon('threads', 14)}${icon('youtube', 14)} Instagram, Facebook, Threads, YouTube`, `Use it by hand and ${hl('post 1 a day')} from the app, until posts reach ${hl('about 200 views', 'ok')}.`)}
       ${time('3', 'posts a day', 'After connecting', `${hl('At most', 'bad')} on TikTok, 1 to 2 hours apart.`)}
     </div>
     <section class="panel ocard"><header><h2>Warm up a new account</h2><span class="note">by hand, before connecting</span></header>
@@ -845,7 +845,7 @@ function warmupView() {
     <section class="panel ocard"><header><h2>Once it is connected</h2><span class="note">keep warming it up</span></header>
       ${steps([
         ['Build up slowly', `${hl('At most 3 posts a day', 'bad')} on TikTok, ${hl('1 to 2 hours apart')}.`],
-        ['Keep scrolling', `${hl('10 minutes in your niche')} before and after each post, until posts reliably reach 200 views.`],
+        ['Keep scrolling, on every platform', `${hl('10 minutes a day in your niche')} before and after each post, until every post reliably reaches ${hl('200+ views', 'ok')} on TikTok, or a similar floor elsewhere.`],
         ['Fresh posts, not copies', `Near-identical videos posted close together ${hl('look like spam', 'bad')}. Change the clip, the hook and the caption.`],
         ['One niche per account', `An account that posts about ${hl('one thing')} is easier to show to the right people.`],
       ])}</section>
