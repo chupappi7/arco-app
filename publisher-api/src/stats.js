@@ -11,6 +11,10 @@ import { now, HttpError } from './http.js';
 import { accessTokenFor } from './accounts.js';
 import { wsOf, inScope } from './scope.js';
 import { postJson } from './posts.js';
+import { parseTags } from './folders.js';
+
+// A post with its folder's tags (batch, version, hook...), to tell posts apart.
+const withTags = (env, r) => ({ ...postJson(env, r), tags: parseTags(r.folder_tags) });
 import { ytFor } from './youtube.js';
 import { warmup } from './warmup.js';
 
@@ -303,7 +307,8 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
   // database can be far from where the Worker runs, so each trip costs.
   const asc = inScope(w), ab = bf('brand_id');
   const [{ results: rows }, { results: prevRows }, { results: all }] = await env.DB.batch([
-    env.DB.prepare(`SELECT p.*, a.username, a.platform FROM posts p JOIN accounts a ON a.id = p.account_id
+    env.DB.prepare(`SELECT p.*, a.username, a.platform, f.tags AS folder_tags FROM posts p JOIN accounts a ON a.id = p.account_id
+      LEFT JOIN library_folders f ON f.id = p.folder_id
       WHERE p.workspace_id = ? AND p.status = 'published' AND p.scheduled_at >= ? AND p.scheduled_at <= ?${sc.sql}${pf.sql}
       ${bp.sql} ORDER BY p.scheduled_at DESC`).bind(wsOf(w), from, t, ...sc.binds, ...pf.binds, ...bp.binds),
     // The period before this one, for "up 12% on the previous 30 days".
@@ -341,7 +346,7 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
     if (d) { d.views += s.views || 0; d.engagement += (s.likes || 0) + (s.comments || 0) + (s.shares || 0) + (s.saves || 0); }
     withStats.push({ r, s, score: (s.views || 0) + 10 * ((s.likes || 0) + (s.comments || 0) + (s.shares || 0) + (s.saves || 0)) });
   }
-  const top = withStats.sort((a, b) => b.score - a.score).slice(0, 6).map(x => postJson(env, x.r));
+  const top = withStats.sort((a, b) => b.score - a.score).slice(0, 6).map(x => withTags(env, x.r));
 
   const prev = Object.fromEntries(METRICS.map(m => [m, 0]));
   for (const r of prevRows) { const ps = JSON.parse(r.stats); for (const m of METRICS) if (ps[m] !== undefined) prev[m] += ps[m]; }
@@ -408,7 +413,7 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
     series: [...perDay.values()],
     by_platform: PLATFORMS.map(pl => byPlatform[pl]).filter(x => all.some(a => (a.platform || 'tiktok') === x.platform)),
     platforms: PLATFORMS.filter(pl => all.some(a => (a.platform || 'tiktok') === pl)),
-    accounts, top, posts: rows.slice(0, 300).map(r => postJson(env, r)),
+    accounts, top, posts: rows.slice(0, 300).map(r => withTags(env, r)),
     tiktok_pending: flagsFrom.some(a => a.platform === 'tiktok' && a.followers === null && !a.limited),
     tiktok_reconnect: flagsFrom.some(a => a.platform === 'tiktok' && a.limited),
     facebook_limited: flagsFrom.some(a => a.platform === 'facebook' && a.limited),

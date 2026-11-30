@@ -128,6 +128,16 @@ describe('getStats', () => {
     expect(s.accounts.find(a => a.id === 'tt1')).toMatchObject({ published: 1, views: null });
   });
 
+  it('carries the folder tags of each post', async () => {
+    await account('ig1', 'instagram'); await post('p1', 'ig1', T - 3600); await post('p2', 'ig1', T - 7200);
+    await env.DB.prepare(`INSERT INTO library_folders (id, workspace_id, name, tags, created_at, updated_at) VALUES ('f1', 'ws1', 'A', ?, 1, 1)`)
+      .bind(JSON.stringify({ batch: 'series 7', hook: 'pov' })).run();
+    await env.DB.prepare(`UPDATE posts SET folder_id = 'f1' WHERE id = 'p1'`).run();
+    const st = await getStats(env, 'ws1', 7, T);
+    expect(st.posts.find(p => p.id === 'p1').tags).toEqual({ batch: 'series 7', hook: 'pov' });
+    expect(st.posts.find(p => p.id === 'p2').tags).toEqual({});
+  });
+
   it('all time: from the first published post, with no previous period', async () => {
     await account('ig1', 'instagram');
     await post('a', 'ig1', T - 86400, { stats: { likes: 10, views: 500 }, statsAt: T - 60 });

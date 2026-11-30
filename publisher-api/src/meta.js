@@ -13,6 +13,8 @@ const GRAPH_TH = 'https://graph.threads.net/v1.0';
 // Graph error codes that mean "try again", not "this will never work".
 const TRANSIENT_CODES = new Set([1, 2, 4, 17, 32, 341, 613]);
 const TIMEOUT_MS = 20_000;
+// Publishing a Reel can keep the connection open well past 20 seconds.
+export const PUBLISH_TIMEOUT_MS = 60_000;
 
 export class MetaError extends Error {
   constructor(message, { code = 'unknown', httpStatus = 0, transient = false } = {}) {
@@ -24,9 +26,9 @@ export class MetaError extends Error {
 }
 
 export function meta({ appId, appSecret, igAppId, igAppSecret, thAppId, thAppSecret, fetch }) {
-  async function call(path, { method = 'GET', params = {}, label, base = GRAPH_FB }) {
+  async function call(path, { method = 'GET', params = {}, label, base = GRAPH_FB, timeout = TIMEOUT_MS }) {
     const url = new URL(base.startsWith('https://') && path.startsWith('https://') ? path : base + path);
-    const init = { method, signal: AbortSignal.timeout(TIMEOUT_MS) };
+    const init = { method, signal: AbortSignal.timeout(timeout) };
     if (method === 'GET') for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     else {
       init.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
@@ -86,7 +88,10 @@ export function meta({ appId, appSecret, igAppId, igAppSecret, thAppId, thAppSec
     igContainerStatus: (token, id) => call(`/${id}`, { base: GRAPH_IG, label: 'instagram status',
       params: { fields: 'status_code,status', access_token: token } }),
     igPublish: (token, igId, creationId) => call(`/${igId}/media_publish`, {
-      base: GRAPH_IG, method: 'POST', label: 'instagram publish', params: { creation_id: creationId, access_token: token } }),
+      base: GRAPH_IG, method: 'POST', label: 'instagram publish', timeout: PUBLISH_TIMEOUT_MS,
+      params: { creation_id: creationId, access_token: token } }),
+    igRecent: (token, igId) => call(`/${igId}/media`, { base: GRAPH_IG, label: 'instagram recent posts',
+      params: { fields: 'id,permalink,caption,timestamp', limit: '10', access_token: token } }),
     igPermalink: (token, mediaId) => call(`/${mediaId}`, { base: GRAPH_IG, label: 'instagram permalink',
       params: { fields: 'permalink', access_token: token } }),
 
@@ -112,7 +117,10 @@ export function meta({ appId, appSecret, igAppId, igAppSecret, thAppId, thAppSec
     thContainerStatus: (token, id) => call(`/${id}`, { base: GRAPH_TH, label: 'threads status',
       params: { fields: 'status,error_message', access_token: token } }),
     thPublish: (token, uid, creationId) => call(`/${uid}/threads_publish`, {
-      base: GRAPH_TH, method: 'POST', label: 'threads publish', params: { creation_id: creationId, access_token: token } }),
+      base: GRAPH_TH, method: 'POST', label: 'threads publish', timeout: PUBLISH_TIMEOUT_MS,
+      params: { creation_id: creationId, access_token: token } }),
+    thRecent: (token, uid) => call(`/${uid}/threads`, { base: GRAPH_TH, label: 'threads recent posts',
+      params: { fields: 'id,permalink,text,timestamp', limit: '10', access_token: token } }),
     thPermalink: (token, mediaId) => call(`/${mediaId}`, { base: GRAPH_TH, label: 'threads permalink',
       params: { fields: 'permalink', access_token: token } }),
     thMediaStats: (token, mediaId) => call(`/${mediaId}/insights`, { base: GRAPH_TH, label: 'threads stats',

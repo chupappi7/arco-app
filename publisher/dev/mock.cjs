@@ -167,6 +167,7 @@ http.createServer(async (q, r) => {
           { stage: 'ready', days: 21, posts: 18, views: [180, 240, 210, 400, 320, 260, 510, 300, 280, 350], median: 320, next: 'Warmed up. Post your best formats and test new hooks.' },
           { stage: 'stuck', days: 14, posts: 12, views: [3, 0, 10, 0, 4, 0, 12, 2, 0, 5], median: 2, next: 'Last 5 posts are under 50 views. Check the account region and post fresh clips, not reposts.' }][a.id.charCodeAt(1) % 4] })),
       top, posts: [...top, ...[...Array(14)].map((_, i) => ({ ...top[i % top.length], id: `m${i}`, scheduled_at: now() - (i + 1) * 86400 * 1.7 - (i * 5 % 14) * 3600,
+        tags: i % 3 === 2 ? {} : { batch: `series ${7 - (i >> 2)}`, hook: ['problem', 'feature', 'pov'][i % 3], ...(i % 4 ? {} : { version: 'refined' }) },
         stats: { views: 300 + (i * 977) % 4000, likes: 10 + (i * 131) % 300, comments: (i * 7) % 30, shares: (i * 3) % 12 } }))].filter(Boolean), tiktok_pending: false, tiktok_reconnect: true, facebook_limited: true }); }
   if (p.endsWith('/creator-info')) return j({ creator_username: 'arco.app', creator_nickname: 'ARCO', creator_avatar_url: '', comment_disabled: false, privacy_level_options: ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY'] });
   // Videos: a ticket, then a PUT to the "Worker" (here, the same server).

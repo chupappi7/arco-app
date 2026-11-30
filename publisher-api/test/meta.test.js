@@ -218,6 +218,46 @@ describe('instagram and facebook posts', () => {
     expect(mt.calls.filter(c => c[0] === 'igPublish')).toHaveLength(1);
   });
 
+  it('a publish call with no answer is settled from the container status, not failed', async () => {
+    const p = await make('instagram');
+    let status = 'FINISHED';
+    const mt = fakeMeta({
+      igContainerStatus: async () => ({ status_code: status }),
+      igPublish: async () => { throw new MetaError('instagram publish: timed out', { code: 'network', transient: true }); },
+      igRecent: async () => ({ data: [
+        { id: 'other', caption: 'old post', timestamp: '2020-01-01T00:00:00+0000' },
+        { id: 'igmedia-9', caption: 'hello #focus', permalink: 'https://www.instagram.com/reel/xyz/', timestamp: '2027-01-15T08:00:30+0000' },
+      ] }),
+    });
+    await tick(withMeta(mt), fakeTk(), T + 10);
+    const row = async () => baseEnv.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(p.id).first();
+    expect((await row()).status).toBe('publishing');
+    expect((await row()).publish_id).toBe('ig-pub:carousel-1');
+    await tick(withMeta(mt), fakeTk(), T + 70);           // too soon: the call may still be running
+    expect((await row()).status).toBe('publishing');
+    status = 'PUBLISHED';
+    await tick(withMeta(mt), fakeTk(), T + 400);
+    const r = await row();
+    expect(r.status).toBe('published');
+    expect(r.public_post_id).toBe('igmedia-9');
+    expect(r.post_url).toBe('https://www.instagram.com/reel/xyz/');
+  });
+
+  it('publishes again when the container shows it never went out', async () => {
+    const p = await make('instagram');
+    let n = 0;
+    const mt = fakeMeta({ igPublish: async () => {
+      if (++n === 1) throw new MetaError('instagram publish: timed out', { code: 'network', transient: true });
+      return { id: 'igmedia-2' };
+    } });
+    await tick(withMeta(mt), fakeTk(), T + 10);
+    await tick(withMeta(mt), fakeTk(), T + 400);   // status FINISHED: back to waiting
+    await tick(withMeta(mt), fakeTk(), T + 460);
+    const r = await baseEnv.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(p.id).first();
+    expect(r.status).toBe('published');
+    expect(n).toBe(2);
+  });
+
   it('fails without retry when Instagram rejects the images', async () => {
     const p = await make('instagram');
     await tick(withMeta(fakeMeta({ igContainerStatus: async () => ({ status_code: 'ERROR', status: 'bad ratio' }) })), fakeTk(), T + 10);

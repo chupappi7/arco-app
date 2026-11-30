@@ -906,7 +906,7 @@ function analyticsView() {
   for (const k in usual) { const v = usual[k].sort((a, b) => a - b); usual[k] = v.length >= 4 ? v[Math.floor(v.length / 2)] : null; }
   const lift = p => { const u = usual[p.account_id], v = p.stats?.views; return u && v >= 2 * u ? v / u : null; };
   const row = p => `<div class="rpost" data-open="${p.id}" role="button" tabindex="0">${thumb(p, 'class="thumb" alt=""') || '<span class="noimg"></span>'}
-      <div class="wh"><b>${icon(p.platform || 'tiktok', 14)}${who(p)}${lift(p) ? `<span class="win" title="${lift(p).toFixed(1)}× this account's usual views">${lift(p) >= 10 ? Math.round(lift(p)) : lift(p).toFixed(1)}× usual</span>` : ''}</b><span>${postedAt(p.scheduled_at)}</span></div>
+      <div class="wh"><b>${icon(p.platform || 'tiktok', 14)}${who(p)}${lift(p) ? `<span class="win" title="${lift(p).toFixed(1)}× this account's usual views">${lift(p) >= 10 ? Math.round(lift(p)) : lift(p).toFixed(1)}× usual</span>` : ''}</b><span>${postedAt(p.scheduled_at)}</span>${Object.keys(p.tags || {}).length ? `<span class="ftags">${Object.entries(p.tags).map(([k, v]) => `<i title="${esc(k)}">${esc(v)}</i>`).join('')}</span>` : ''}</div>
       ${p.status === 'published' && can('member') ? `<button type="button" class="again" data-again="${p.id}" title="Post again">${ui('repeat', 15)}</button>` : ''}
       <span class="scols">${['views', 'likes', 'comments', 'shares'].map(k => `<span>${p.stats?.[k] == null ? '–' : num(p.stats[k])}</span>`).join('')}</span></div>`;
   const sort = S.statsSort || 'new';

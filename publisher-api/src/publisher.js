@@ -156,14 +156,59 @@ async function startMeta(env, post, account, access, t) {
   }
 }
 
+// Longer than the publish call's own timeout, so the run that made the call
+// is over, and long enough for Instagram to finish a publish it accepted.
+const CHECK_PUBLISH_AFTER = 300;
+const igTime = s => Date.parse(String(s || '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+const sameText = (a, b) => (a || '').trim() === (b || '').trim();
+
+// A publish call that got no answer: PUBLISHED means it went out (find the
+// post for its link), FINISHED means it never did, so it can be published.
+async function settleInstagram(env, post, account, access, t) {
+  const mt = metaFor(env);
+  const th = account?.platform === 'threads', name = th ? 'Threads' : 'Instagram';
+  const container = post.publish_id.slice(IG_PUBLISHING.length);
+  let code, why;
+  try {
+    const s = th ? await mt.thContainerStatus(access, container) : await mt.igContainerStatus(access, container);
+    code = th ? s.status : s.status_code; why = th ? s.error_message : s.status;
+  } catch (err) {
+    if (err.code === 'needs_reconnect') return metaLost(env, post, t);
+    if (t - post.updated_at > PUBLISH_TIMEOUT) { await fail(env, post.id, t, UNKNOWN); return 'failed'; }
+    return 'pending';
+  }
+  if (code === 'PUBLISHED') {
+    const uid = account.open_id.slice(3);
+    const recent = await (th ? mt.thRecent(access, uid) : mt.igRecent(access, uid)).catch(() => ({}));
+    const since = (post.updated_at - 120) * 1000;
+    const mine = (recent.data || []).filter(m => !(igTime(m.timestamp) < since));
+    const hit = mine.find(m => sameText(th ? m.text : m.caption, post.caption)) || (mine.length === 1 ? mine[0] : null);
+    await finish(env, post.id, t, { status: 'published', publish_id: hit ? String(hit.id) : post.publish_id,
+      public_post_id: hit ? String(hit.id) : null, post_url: hit?.permalink || null, fail_reason: null });
+    return 'published';
+  }
+  if (code === 'FINISHED') {
+    await igMark(env, post.id, post.publish_id, IG_WAIT + container, t);
+    return 'pending';
+  }
+  if (code === 'ERROR' || code === 'EXPIRED') {
+    await finish(env, post.id, t, { status: 'failed', publish_id: null,
+      fail_reason: `${name} could not publish the ${post.video_key ? 'video' : 'images'}: ${why || code}` });
+    return 'failed';
+  }
+  if (t - post.updated_at > PUBLISH_TIMEOUT) { await fail(env, post.id, t, UNKNOWN); return 'failed'; }
+  return 'pending';
+}
+
 async function pollInstagram(env, post, access, t) {
   const mt = metaFor(env);
   const account = await env.DB.prepare('SELECT open_id, platform FROM accounts WHERE id = ?').bind(post.account_id).first();
   const th = account?.platform === 'threads', name = th ? 'Threads' : 'Instagram';
   if (post.publish_id.startsWith(IG_PUBLISHING)) {
-    // Another run is publishing it; if that run died, nobody knows whether it went out.
-    if (t - post.updated_at > STUCK_AFTER) { await fail(env, post.id, t, UNKNOWN); return 'failed'; }
-    return 'pending';
+    // Another run is publishing it. Once that run must be over, the
+    // container's own status says whether the post went out.
+    if (t - post.updated_at < CHECK_PUBLISH_AFTER) return 'pending';
+    return settleInstagram(env, post, account, access, t);
   }
   const container = post.publish_id.slice(IG_WAIT.length);
   try {
@@ -192,7 +237,9 @@ async function pollInstagram(env, post, access, t) {
     out = th ? await mt.thPublish(access, account.open_id.slice(3), container) : await mt.igPublish(access, account.open_id.slice(3), container);
   } catch (err) {
     if (err.code === 'needs_reconnect') return metaLost(env, post, t);
-    if (err.code === 'network') { await fail(env, post.id, t, UNKNOWN); return 'failed'; }
+    // No answer: it may have gone out. Leave it marked; settleInstagram
+    // reads the container's status on a later run.
+    if (err.code === 'network') return 'pending';
     // The platform answered with an error, so nothing went live.
     if (err.transient) { await igMark(env, post.id, IG_PUBLISHING + container, post.publish_id, t); return 'pending'; }
     await finish(env, post.id, t, { status: 'failed', publish_id: null, fail_reason: err.message });
