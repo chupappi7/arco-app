@@ -1029,13 +1029,19 @@ function analyticsView() {
     ${S.detail ? detailView() : ''}`;
 }
 
+// Shown wherever accounts get connected: a new account connected straight
+// away tends to get 0 views, so the guide comes before the buttons.
+const warmWarn = () => `<div class="wwarn">${ui('flame', 18)}<div><p class="wwt">Brand-new account? Don't connect it yet.</p>
+  <p>Use it by hand first: <strong>4 weeks</strong> on TikTok, <strong>1–2 weeks</strong> elsewhere. Connected too early, its posts can get <strong>0 views</strong>.</p>
+  <a href="#warmup">Read the warm-up guide →</a></div></div>`;
+
 // Until the workspace has an account, the overview is a short path to the
 // first scheduled post.
 function firstRun() {
   const admin = can('admin');
   const steps = [
     [S.me.accounts.length > 0, 'Connect an account', 'You sign in on the platform\'s own screen. We never see your password.',
-      admin ? `<div class="frc">${ORDER.filter(connectHref).map(pl => `<a class="frbtn" href="${connectHref(pl)}">${appIcon(pl, 22)}${PLATFORM[pl]}</a>`).join('')}</div>`
+      admin ? `${warmWarn()}<div class="frc">${ORDER.filter(connectHref).map(pl => `<a class="frbtn" href="${connectHref(pl)}">${appIcon(pl, 22)}${PLATFORM[pl]}</a>`).join('')}</div>`
         : '<p class="note">Ask a workspace admin to connect an account or give you a brand.</p>'],
     [false, 'Create your first post', 'Add photos, write a caption, and see how it looks on each platform before it goes out.', ''],
     [!!S.me.workspace.slots, 'Set your posting times', 'Pick the days and times you like to post. "Add to queue" then fills them for you.', ''],
@@ -2880,7 +2886,7 @@ function accountsView() {
       <div class="blist">${list.map(x => acctRow(x, b.id)).join('') || '<p class="bnone">Add its TikTok, Instagram or Facebook below. Scheduling for this brand then picks them all at once.</p>'}</div>
       <footer>${addButtons(b.id)}</footer></section>`;
   };
-  return `${!S.me.brands.length && a.length ? `<div class="bhint">${ui('users', 16)}<span>Make a brand for each business you post for, then add its TikTok, Instagram and Facebook to it. Scheduling for a brand then picks all of them at once.</span></div>` : ''}
+  return `${warmWarn()}${!S.me.brands.length && a.length ? `<div class="bhint">${ui('users', 16)}<span>Make a brand for each business you post for, then add its TikTok, Instagram and Facebook to it. Scheduling for a brand then picks all of them at once.</span></div>` : ''}
     <div class="acc2"><div class="bgrid">
       ${brands.map(card).join('')}
       ${loose.length || !S.me.brands.length || a.length ? `<section class="bcard loose"><header><span class="bsq big none">${ui('users', 16)}</span><div class="bt"><h2>${S.me.brands.length ? 'Personal' : 'Your accounts'}</h2><span class="note">${!loose.length ? 'No accounts' : S.me.brands.length ? 'In no brand yet' : `${loose.length} account${loose.length === 1 ? '' : 's'}`}</span></div>${mix(loose)}</header>
