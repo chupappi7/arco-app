@@ -306,7 +306,7 @@ function menu() {
     <div class="grow"></div>
     <nav class="nav"><a href="#settings" title="Settings" class="${S.view === 'settings' ? 'on' : ''}">${ui('gear')}<span class="lb">Settings</span></a></nav>
     <div class="me"><span class="av-me">${esc((email[0] || '?').toUpperCase())}</span>
-      <div><b>${esc(email)}</b><a href="/api/auth/logout">Sign out</a></div></div>`;
+      <div><b>${esc(email)}</b><small>Signed in</small></div><a class="meout" href="/api/auth/logout" title="Sign out" aria-label="Sign out">${ui('out', 18)}<span>Sign out</span></a></div>`;
 }
 
 // The phone's bar: the four places used most, and More for the rest.

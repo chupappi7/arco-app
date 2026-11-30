@@ -57,8 +57,11 @@ button{cursor:pointer}
 .me .av-me{width:30px;height:30px;border-radius:50%;background:#DDE3F5;color:#33407A;display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
 .me div{font-size:13px;line-height:1.3;min-width:0}
 .me div b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.me div a{color:var(--mute);font-size:12px;text-decoration:none}
-.me div a:hover{color:var(--graphite)}
+.me{position:sticky;bottom:-18px;margin-bottom:-18px;padding-bottom:16px;background:var(--surface);z-index:1}
+.me div{flex:1}
+.me div small{color:var(--mute);font-size:12px;white-space:nowrap}
+.meout{display:flex;align-items:center;gap:6px;flex:none;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:9px;color:var(--graphite);font-size:12.5px;font-weight:600;text-decoration:none}
+.meout:hover{background:var(--danger-tint);color:var(--danger);border-color:transparent}
 
 .main{min-width:0;padding:28px 36px 64px}
 .app.bare .main{padding:0}
@@ -940,7 +943,8 @@ a.kpi:hover,.ccard:hover,.wd:hover,.dcard:hover{transform:translateY(-1px)}
   .nav a.on{box-shadow:none}
   .nav a .lb,.create-side .lb,.me div{display:none}
   .nav a .n{position:absolute;top:1px;right:-2px;margin:0;min-width:17px;padding:0 4px;font-size:10px;line-height:17px;box-shadow:0 0 0 2px var(--surface)}
-  .me{padding:12px 0 2px;justify-content:center}
+  .me{padding:12px 0 16px;justify-content:center;flex-direction:column;gap:8px}
+  .meout{width:44px;height:36px;padding:0;justify-content:center}.meout span{display:none}
   .cbar{left:72px}
 }
 
