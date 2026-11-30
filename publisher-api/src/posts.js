@@ -2,7 +2,7 @@ import { HttpError, now } from './http.js';
 import { randomToken } from './crypto.js';
 import { getAccount, accessTokenFor, isTikTok } from './accounts.js';
 import { wsOf, inScope } from './scope.js';
-import { mediaUrl } from './media.js';
+import { viewUrl } from './media.js';
 import { MAX_IMAGES, MAX_QUEUED, MAX_DRAFTS, MIN_LEAD_SECONDS, KEEP_AFTER_DONE, PRIVACY,
   IG_MAX_IMAGES, IG_MAX_CAPTION, IG_MAX_HASHTAGS, FB_MAX_CAPTION, TIKTOK_VIDEO_CAPTION,
   IG_REEL_MIN_MS, IG_REEL_MAX_MS, FB_VIDEO_MAX_MS, TH_MAX_IMAGES, TH_MAX_CAPTION, TH_VIDEO_MAX_MS, YT_MAX_TITLE, YT_MAX_DESCRIPTION, YT_VIDEO_MAX_MS, YT_PRIVACY } from './limits.js';
@@ -113,8 +113,8 @@ export function postJson(env, row) {
   const keys = JSON.parse(row.image_keys);
   return {
     id: row.id, account_id: row.account_id, platform: row.platform ?? 'tiktok', username: row.username ?? '', status: row.status,
-    title: row.title, caption: row.caption, images: keys.map(k => mediaUrl(env, k)), image_keys: keys,
-    video_key: row.video_key ?? null, video: row.video_key ? mediaUrl(env, row.video_key) : null,
+    title: row.title, caption: row.caption, images: keys.map(k => viewUrl(env, k)), image_keys: keys,
+    video_key: row.video_key ?? null, video: row.video_key ? viewUrl(env, row.video_key) : null,
     cover_index: row.cover_index, settings: JSON.parse(row.settings), scheduled_at: row.scheduled_at,
     attempts: row.attempts, public_post_id: row.public_post_id, fail_reason: row.fail_reason,
     group_id: row.group_id ?? null, updated_at: row.updated_at,

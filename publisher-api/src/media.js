@@ -10,9 +10,13 @@ const TYPES = {
   'image/png': { ext: 'png', magic: [0x89, 0x50, 0x4e, 0x47] },
 };
 
-const FULL = `Storage is full (${MAX_WORKSPACE_BYTES / 1024 / 1024 / 1024} GB). Images are freed 7 days after their post is done; remove videos you no longer need from the library.`;
+const FULL = `Storage is full (${MAX_WORKSPACE_BYTES / 1024 / 1024 / 1024} GB). Images are freed 7 days after their post is done and videos 30 days after they are posted; remove videos you no longer need from the library.`;
 
 export const mediaUrl = (env, key) => `${env.PUBLIC_ORIGIN}/media/${key}`;
+// What the page and AI agents load: straight from the Worker, so media never
+// passes through the site's host (whose bandwidth is metered). Platforms keep
+// mediaUrl, since TikTok only pulls from the domain it has verified.
+export const viewUrl = (env, key) => `${env.API_ORIGIN || env.PUBLIC_ORIGIN}/media/${key}`;
 // A video's still sits next to it as <key>.jpg, so pages need not download the video to show it.
 export const posterKey = key => `${key}.jpg`;
 const MAX_POSTER_BYTES = 512 * 1024;
@@ -27,7 +31,7 @@ export async function putPoster(env, w, key, req) {
   if (!bytes.length || bytes.length > MAX_POSTER_BYTES) throw new HttpError(400, 'The still must be 512 KB or smaller');
   if (!TYPES['image/jpeg'].magic.every((b, i) => bytes[i] === b)) throw new HttpError(400, 'That file is not a valid JPG');
   await env.MEDIA.put(posterKey(String(key)), bytes, { httpMetadata: { contentType: 'image/jpeg' } });
-  return { ok: true, url: mediaUrl(env, posterKey(String(key))) };
+  return { ok: true, url: viewUrl(env, posterKey(String(key))) };
 }
 
 export async function workspaceBytes(env, ws) {
@@ -54,7 +58,7 @@ export async function uploadMedia(env, ws, req) {
   const t = now();
   await env.DB.prepare(`INSERT INTO media (key, workspace_id, bytes, content_type, created_at, delete_after)
       VALUES (?, ?, ?, ?, ?, ?)`).bind(key, ws, bytes.length, contentType, t, t + KEEP_UNATTACHED).run();
-  return { key, url: mediaUrl(env, key), bytes: bytes.length, content_type: contentType };
+  return { key, url: viewUrl(env, key), bytes: bytes.length, content_type: contentType };
 }
 
 // Video fetchers (and browsers playing a preview) ask for byte ranges.
@@ -80,7 +84,10 @@ export async function serveMedia(env, key, method = 'GET', req = null) {
       'Content-Length': String(length),
       'Accept-Ranges': 'bytes',
       ...(part ? { 'Content-Range': `bytes ${offset}-${offset + length - 1}/${obj.size}` } : {}),
-      'Cache-Control': 'public, max-age=3600',
+      // A key never changes what it holds, so browsers can keep it.
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      // The page reads frames from videos to make their stills.
+      'Access-Control-Allow-Origin': '*',
       // Vercel's proxy cache keys on the URL alone and replays one range to every request.
       'Vercel-CDN-Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
@@ -135,7 +142,7 @@ export async function copyMedia(env, w, keys) {
     await env.MEDIA.put(key, await obj.arrayBuffer(), { httpMetadata: { contentType: r.content_type } });
     await env.DB.prepare(`INSERT INTO media (key, workspace_id, bytes, content_type, created_at, delete_after)
         VALUES (?, ?, ?, ?, ?, ?)`).bind(key, ws, r.bytes, r.content_type, t, t + KEEP_UNATTACHED).run();
-    out.push({ key, url: mediaUrl(env, key) });
+    out.push({ key, url: viewUrl(env, key) });
   }
   return { media: out };
 }
@@ -272,5 +279,5 @@ export async function uploadVideo(env, token, req) {
   await env.DB.prepare(`INSERT INTO media (key, workspace_id, bytes, content_type, created_at, delete_after,
       in_library, brand_id, name, duration_ms, width, height, folder_id, position) VALUES (?, ?, ?, ?, ?, NULL, 1, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(c.key, c.ws, c.bytes, c.type, t, c.brand, c.name, c.dur ?? null, c.w ?? null, c.h ?? null, c.folder ?? null, pos).run();
-  return { key: c.key, url: mediaUrl(env, c.key), bytes: c.bytes, content_type: c.type };
+  return { key: c.key, url: viewUrl(env, c.key), bytes: c.bytes, content_type: c.type };
 }

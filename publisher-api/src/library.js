@@ -1,6 +1,6 @@
 import { HttpError, now } from './http.js';
 import { MAX_LIBRARY, MAX_WORKSPACE_BYTES } from './limits.js';
-import { mediaUrl } from './media.js';
+import { viewUrl } from './media.js';
 import { wsOf, scopeOf, inScope } from './scope.js';
 import { fileInto, getFolder } from './folders.js';
 
@@ -43,7 +43,7 @@ export async function listLibrary(env, w, brand = 'all') {
   // the library, plus photo copies attached to posts until they are freed.
   const st = await env.DB.prepare(`SELECT COALESCE(SUM(bytes), 0) AS used, COALESCE(SUM(CASE WHEN in_library = 1 THEN bytes END), 0) AS library
       FROM media WHERE workspace_id = ?`).bind(wsOf(w)).first();
-  return { items: results.map(r => ({ ...r, url: mediaUrl(env, r.key) })),
+  return { items: results.map(r => ({ ...r, url: viewUrl(env, r.key) })),
     storage: { used: st.used, library: st.library, limit: MAX_WORKSPACE_BYTES } };
 }
 

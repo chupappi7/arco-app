@@ -2,7 +2,10 @@ export const MAX_ACCOUNTS = 25;
 export const MAX_QUEUED = 200;
 export const MAX_IMAGES = 35;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-export const MAX_WORKSPACE_BYTES = 5 * 1024 * 1024 * 1024;
+export const MAX_WORKSPACE_BYTES = 20 * 1024 * 1024 * 1024;
+// A library video is removed this long after its last post went out, unless
+// another post still waits to use it.
+export const KEEP_POSTED_VIDEO = 30 * 86400;
 export const MIN_LEAD_SECONDS = 5 * 60;
 export const KEEP_AFTER_DONE = 7 * 86400;
 export const KEEP_UNATTACHED = 86400;

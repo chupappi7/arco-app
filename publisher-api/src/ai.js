@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { HttpError, now } from './http.js';
 import { wsOf, scopeOf, inScope } from './scope.js';
-import { mediaUrl } from './media.js';
+import { viewUrl } from './media.js';
 import { AI_DAILY_LIMIT, IG_MAX_CAPTION, IG_MAX_HASHTAGS, FB_MAX_CAPTION, TH_MAX_CAPTION } from './limits.js';
 
 // Titles and captions written from the post's photos and a short brief, and
@@ -128,7 +128,7 @@ async function readableImages(env, w, keys) {
       if (n !== new Set(attached.map(r => r.post_id)).size) throw new HttpError(404, 'One or more images are missing. Upload them again.');
     }
   }
-  return pick.map(k => mediaUrl(env, k));
+  return pick.map(k => viewUrl(env, k));
 }
 
 async function brandVoice(env, w, brandId) {

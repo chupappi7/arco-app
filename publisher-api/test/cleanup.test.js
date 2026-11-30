@@ -32,6 +32,20 @@ describe('cleanup', () => {
     expect(await env.MEDIA.head('ws_1/clip.mp4.jpg')).toBeNull();
   });
 
+  it('removes a library video 30 days after it was posted, unless a post still waits for it', async () => {
+    const post = (id, key, status, at) => env.DB.prepare(`INSERT INTO posts (id, workspace_id, account_id, status, image_keys, settings,
+        scheduled_at, next_attempt_at, video_key, created_at, updated_at) VALUES (?, 'ws_1', 'acc_1', ?, '[]', '{}', ?, ?, ?, 1, 1)`)
+      .bind(id, status, at, at, key).run();
+    for (const k of ['old', 'recent', 'requeued', 'unposted']) await img(`ws_1/${k}.mp4`);
+    await post('p1', 'ws_1/old.mp4', 'published', T - 31 * 86400);
+    await post('p2', 'ws_1/recent.mp4', 'published', T - 5 * 86400);
+    await post('p3', 'ws_1/requeued.mp4', 'published', T - 40 * 86400);
+    await post('p4', 'ws_1/requeued.mp4', 'queued', T + 86400);
+    await runCleanup(env, T);
+    expect(await env.MEDIA.head('ws_1/old.mp4')).toBeNull();
+    for (const k of ['recent', 'requeued', 'unposted']) expect(await env.MEDIA.head(`ws_1/${k}.mp4`)).not.toBeNull();
+  });
+
   it('removes expired sessions', async () => {
     await env.DB.prepare('INSERT INTO sessions (id_hash, workspace_id, expires_at) VALUES (?, ?, ?)').bind('h1', 'ws_1', T - 1).run();
     await env.DB.prepare('INSERT INTO sessions (id_hash, workspace_id, expires_at) VALUES (?, ?, ?)').bind('h2', 'ws_1', T + 1).run();

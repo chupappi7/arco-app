@@ -1808,3 +1808,5 @@ kbd{font:600 12px/1 var(--mono,ui-monospace,monospace);background:var(--surface)
 .ocard header .hlink{margin-left:auto;font-size:12.5px;font-weight:600}
 .warmup .wlead,.warmup .wsteps,.warmup .wreads{margin-left:18px;margin-right:18px}
 .warmup .wsteps,.warmup .wreads,.warmup .wlead:last-child{margin-bottom:16px}
+
+img.nostill{opacity:0}

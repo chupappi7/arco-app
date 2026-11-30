@@ -21,7 +21,7 @@ describe('media', () => {
     const res = await callWorker('/v1/media', { method: 'POST', headers: { ...h, 'Content-Type': 'image/jpeg' }, body: JPEG });
     expect(res.status).toBe(200);
     const m = await res.json();
-    expect(m.url).toBe(`https://arco-publisher.vercel.app/media/${m.key}`);
+    expect(m.url).toBe(`https://arco-publisher-api.thinht7110.workers.dev/media/${m.key}`);
     expect(m.key).toMatch(/^ws_[0-9a-f]{16}\/[0-9a-f]{32}\.jpg$/);
     const got = await callWorker(`/media/${m.key}`);
     expect(got.status).toBe(200);

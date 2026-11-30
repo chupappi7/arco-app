@@ -2986,9 +2986,30 @@ async function brandAction(fn) {
 // ---- events ------------------------------------------------------------
 
 // An expired TikTok cover falls back to the post's own photo or video still; a missing still to the video.
+// A video with no still yet gets one made here, once, instead of every page
+// downloading the whole video to show its first frame.
+const stills = new Map();
+let stillQueue = Promise.resolve();
+function makeStill(url) {
+  const key = String(url).split('/media/')[1]?.split('#')[0];
+  if (!key || !can('member')) return Promise.resolve(null);
+  if (!stills.has(key)) stills.set(key, stillQueue = stillQueue.then(async () => {
+    const b = await videoStill(url);
+    if (!b) return null;
+    try { return (await api(`/media/poster?key=${encodeURIComponent(key)}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: b })).url; }
+    catch { return null; }
+  }));
+  return stills.get(key);
+}
+const keptAttrs = el => [...el.attributes].filter(x => !['src', 'data-fb', 'data-vid'].includes(x.name))
+  .map(x => `${x.name}="${esc(x.name === 'class' ? x.value.replace(/\bnostill\b/, '').trim() : x.value)}"`).join(' ');
 document.addEventListener('error', e => {
   const el = e.target, fb = el?.dataset?.fb;
-  if (el?.tagName === 'IMG' && fb) el.outerHTML = pic(fb, [...el.attributes].filter(x => !['src', 'data-fb', 'data-vid'].includes(x.name)).map(x => `${x.name}="${esc(x.value)}"`).join(' '), !el.dataset.vid);
+  if (el?.tagName !== 'IMG' || !fb) return;
+  const swap = still => { if (el.isConnected) el.outerHTML = pic(fb, keptAttrs(el), still); };
+  if (!el.dataset.vid || !can('member')) return swap(!el.dataset.vid);
+  el.classList.add('nostill'); delete el.dataset.fb;
+  makeStill(fb).then(u => { if (!u) return swap(false); el.onload = () => el.classList.remove('nostill'); el.src = `${u}?made`; });
 }, true);
 document.addEventListener('keydown', e => {
   // C opens Create from anywhere, unless you are typing.

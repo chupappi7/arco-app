@@ -1,7 +1,7 @@
 import { HttpError, now } from './http.js';
 import { randomToken } from './crypto.js';
 import { MAX_FOLDERS } from './limits.js';
-import { mediaUrl } from './media.js';
+import { viewUrl } from './media.js';
 import { wsOf, inScope } from './scope.js';
 import { brandFor } from './library.js';
 
@@ -89,7 +89,7 @@ export async function listFolders(env, w, { brand = 'all', status = 'all', id = 
       FROM posts p JOIN library_folders f ON f.id = p.folder_id WHERE p.workspace_id = ?${sc.sql}${bf.sql} GROUP BY p.folder_id, p.status`)
     .bind(ws, ...sc.binds, ...bf.binds).all();
   const out = folders.map(f => {
-    const mine = items.filter(i => i.folder_id === f.id).map(i => ({ key: i.key, url: mediaUrl(env, i.key),
+    const mine = items.filter(i => i.folder_id === f.id).map(i => ({ key: i.key, url: viewUrl(env, i.key),
       kind: i.content_type.startsWith('video/') ? 'video' : 'photo', name: i.name, duration_ms: i.duration_ms }));
     const ps = posts.filter(p => p.folder_id === f.id), has = s => ps.some(p => p.status === s);
     const status = has('published') ? 'posted' : has('queued') || has('publishing') ? 'scheduled' : has('draft') ? 'awaiting_approval' : 'unused';

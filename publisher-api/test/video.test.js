@@ -48,7 +48,7 @@ describe('video upload', () => {
     const up = await put(t);
     expect(up.status).toBe(200);
     expect(up.headers.get('Access-Control-Allow-Origin')).toBe('https://arco-publisher.vercel.app');
-    expect((await up.json()).url).toBe(`https://arco-publisher.vercel.app/media/${t.key}`);
+    expect((await up.json()).url).toBe(`https://arco-publisher-api.thinht7110.workers.dev/media/${t.key}`);
 
     const items = (await (await call(h, '/v1/library')).json()).items;
     expect(items).toMatchObject([{ key: t.key, content_type: 'video/mp4', name: 'clip.mp4', duration_ms: 12000, width: 1080, height: 1920 }]);
@@ -120,7 +120,7 @@ describe('tiktok video posts', () => {
       settings, scheduled_at: T() + 600 });
     expect(res.status).toBe(200);
     const p = await res.json();
-    expect(p).toMatchObject({ video_key: key, image_keys: [], video: `https://arco-publisher.vercel.app/media/${key}` });
+    expect(p).toMatchObject({ video_key: key, image_keys: [], video: `https://arco-publisher-api.thinht7110.workers.dev/media/${key}` });
     expect(p.settings).toMatchObject({ disable_duet: true, disable_stitch: false });
     expect(p.settings).not.toHaveProperty('auto_add_music');
 

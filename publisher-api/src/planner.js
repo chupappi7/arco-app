@@ -6,7 +6,7 @@ import { listAccounts, getAccount, accessTokenFor, isTikTok } from './accounts.j
 import { listBrands } from './brands.js';
 import { parseSlots } from './slots.js';
 import { listFolders } from './folders.js';
-import { copyMedia, mediaUrl } from './media.js';
+import { copyMedia, viewUrl } from './media.js';
 import { createPost, cancelPost, updatePost, validatePost, checkLength, loadPost, postJson } from './posts.js';
 
 // Scheduling by plan: what an AI agent (or any API client) uses to turn
@@ -227,7 +227,7 @@ async function draftEntry(env, w, item, n, ctx) {
   return { index: n, ok: !errors.length, errors, skipped,
     folder: folder && { id: folder.id, name: folder.name, status: folder.status },
     brand: brand ? { id: brand.id, name: brand.name } : null, when: when(at, tz),
-    media: video ? { kind: 'video', key: video.key } : { kind: 'photos', count: media.length, cover: mediaUrl(env, media[0].key) },
+    media: video ? { kind: 'video', key: video.key } : { kind: 'photos', count: media.length, cover: viewUrl(env, media[0].key) },
     keys: media.map(m => m.key), video: !!video, posts };
 }
 

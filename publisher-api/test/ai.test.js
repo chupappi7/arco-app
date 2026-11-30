@@ -28,7 +28,7 @@ describe('AI captions', () => {
       { platforms: ['tiktok', 'instagram', 'facebook'], image_keys: [key], brief: 'Sourdough out of the oven', tone: 'playful' }, ai)).json();
     expect(r).toMatchObject({ title: 'Morning bake', captions: { tiktok: 'tt', instagram: 'ig #bread', facebook: 'fb' }, remaining: AI_DAILY_LIMIT - 1 });
     const sent = ai.calls[0];
-    expect(sent.content[0]).toEqual({ type: 'image', source: { type: 'url', url: `https://arco-publisher.vercel.app/media/${key}` } });
+    expect(sent.content[0]).toEqual({ type: 'image', source: { type: 'url', url: `https://arco-publisher-api.thinht7110.workers.dev/media/${key}` } });
     expect(sent.content.at(-1).text).toContain('Sourdough out of the oven');
     expect(sent.schema.properties.captions.required).toEqual(['tiktok', 'instagram', 'facebook']);
   });

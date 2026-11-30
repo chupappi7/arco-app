@@ -60,7 +60,7 @@ describe('posts routes', () => {
     expect(res.status).toBe(200);
     const p = await res.json();
     expect(p.status).toBe('queued');
-    expect(p.images[0]).toMatch(/^https:\/\/arco-publisher\.vercel\.app\/media\//);
+    expect(p.images[0]).toMatch(/^https:\/\/arco-publisher-api\.thinht7110\.workers\.dev\/media\//);
     const m = await env.DB.prepare('SELECT post_id, delete_after FROM media WHERE key = ?').bind(keys[0]).first();
     expect(m).toEqual({ post_id: p.id, delete_after: null });
     const list = await (await callWorker(`/v1/posts?from=${at - 10}&to=${at + 10}`, { headers: h })).json();

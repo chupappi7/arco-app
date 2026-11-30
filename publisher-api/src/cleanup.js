@@ -1,4 +1,5 @@
 import { now } from './http.js';
+import { KEEP_POSTED_VIDEO } from './limits.js';
 
 // D1 allows at most 100 bound parameters per statement, so rows are removed
 // by condition (no key lists) and R2 deletes go in chunks. Rows go first: if
@@ -12,6 +13,13 @@ async function deleteObjects(env, keys) {
 }
 
 export async function runCleanup(env, t = now()) {
+  // Library videos already posted, with nothing still waiting to use them,
+  // go KEEP_POSTED_VIDEO after their last post. Videos are what fill storage.
+  await env.DB.prepare(`UPDATE media SET delete_after = ? WHERE delete_after IS NULL AND post_id IS NULL
+      AND (key LIKE '%.mp4' OR key LIKE '%.mov')
+      AND EXISTS (SELECT 1 FROM posts p WHERE p.video_key = media.key AND p.workspace_id = media.workspace_id AND p.status = 'published')
+      AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.video_key = media.key AND p.workspace_id = media.workspace_id
+        AND (p.status NOT IN ('published', 'failed', 'cancelled') OR p.scheduled_at > ?))`).bind(t, t - KEEP_POSTED_VIDEO).run();
   const { results } = await env.DB.prepare(
     'SELECT key FROM media WHERE delete_after IS NOT NULL AND delete_after <= ? ORDER BY key LIMIT 1000').bind(t).all();
   const keys = results.map(r => r.key);
