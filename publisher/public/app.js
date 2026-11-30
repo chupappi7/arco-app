@@ -250,7 +250,6 @@ function route() {
   if (signedIn && S.view === 'drafts') loadDrafts();
   if (signedIn && S.view === 'analytics') { loadStats(); loadCompetitors(); }
   if (signedIn && S.view === 'experiments') loadExperiments();
-  if (signedIn && S.view === 'warmup') loadOvStats();
   if (signedIn && S.view === 'library') { if (S.lastView !== 'library') S.folderOpen = null; loadLibrary(); }
   S.anim = S.lastView !== S.view; S.lastView = S.view;
   render();
@@ -410,7 +409,7 @@ function render() {
   const hadDetail = !!$('overlay'), opener = S.detail && !hadDetail ? document.activeElement?.closest?.('[data-open]')?.dataset.open : null;
   if (S.anim) { $('app').classList.remove('in'); void $('app').offsetWidth; $('app').classList.add('in'); S.anim = false;
     clearTimeout(S.animT); S.animT = setTimeout(() => $('app').classList.remove('in'), 400); }
-  $('app').innerHTML = head + (['calendar', 'analytics', 'experiments', 'warmup', 'drafts', 'library'].includes(S.view) ? brandChips() : '') + views[S.view]() + (['calendar', 'overview', 'analytics', 'experiments'].includes(S.view) && S.detail ? detailView() : '') + resultView();
+  $('app').innerHTML = head + (['calendar', 'analytics', 'experiments', 'drafts', 'library'].includes(S.view) ? brandChips() : '') + views[S.view]() + (['calendar', 'overview', 'analytics', 'experiments'].includes(S.view) && S.detail ? detailView() : '') + resultView();
   $('app').insertAdjacentHTML('afterbegin', '<span class="bellslot top"></span>');
   bind();
   drawBell();
@@ -818,41 +817,40 @@ function warmRow(a) {
     <p>${w.days} day${w.days === 1 ? '' : 's'} · ${w.posts} post${w.posts === 1 ? '' : 's'}${w.median != null ? ` · ${num(w.median)} median views` : ''}. ${esc(w.next)}</p></div>`;
 }
 
-const WARM_ORDER = { stuck: 0, warming: 1, new: 2, ready: 3 };
 const steps = list => `<ol class="wsteps">${list.map(([t, d]) => `<li><b>${t}</b><span>${d}</span></li>`).join('')}</ol>`;
+const hl = (t, c = '') => `<em class="hl ${c}">${t}</em>`;
 function warmupView() {
-  const st = S.ovStats;
-  const accts = st ? st.accounts.filter(a => a.warmup).sort((a, b) => WARM_ORDER[a.warmup.stage] - WARM_ORDER[b.warmup.stage] || a.warmup.days - b.warmup.days) : null;
-  const yours = !accts ? `<div class="alist">${skRows(3)}</div>`
-    : accts.length ? `<div class="alist">${accts.map(warmRow).join('')}</div>`
-    : `<div class="cempty2">No accounts yet.${can('admin') ? ' <a href="#accounts">Connect one</a> once it is warmed up.' : ''}</div>`;
+  const time = (n, u, who, d) => `<div class="wtime"><span>${who}</span><b>${n}<small>${u}</small></b><p>${d}</p></div>`;
   const reads = [
-    ['Under 50 views, post after post', 'About 10 posts in a row like this usually means TikTok is limiting the account. Stop posting from Publisher and go back to using it by hand for a week or two. If views don\'t come back, a fresh account warmed up properly does better than pushing this one.'],
-    ['Stuck around 200 views', 'TikTok shows it to a few people but doesn\'t know who it is for. Sharpen the niche: 2 or 3 words people search for, in the caption, the on-screen text and the first line.'],
-    ['One video stuck at 0', 'Set that video to private, close and reopen TikTok, then set it back to everyone.'],
-    ['Steady 200+ views', 'Warmed up. Post your best formats, test new hooks, and keep to a few posts a day.'],
+    ['bad', 'Under 50 views, post after post', `About ${hl('10 posts in a row')} like this means TikTok is ${hl('limiting the account', 'bad')}. Stop posting from Publisher and use it by hand for a week or two. If views don't come back, a ${hl('fresh account warmed up properly')} does better than pushing this one.`],
+    ['warn', 'Stuck around 200 views', `TikTok shows it to a few people but ${hl('doesn\'t know who it is for')}. Sharpen the niche: ${hl('2 or 3 words people search for')}, in the caption, the on-screen text and the first line.`],
+    ['', 'One video stuck at 0', `Set that video to ${hl('private')}, close and reopen TikTok, then set it back to everyone.`],
+    ['ok', 'Steady 200+ views', `${hl('Warmed up.', 'ok')} Post your best formats, test new hooks, and keep to a few posts a day.`],
   ];
   return `<div class="warmup">
-    <section class="panel ocard"><header><h2>Your accounts</h2><span class="note">from the views of each account's last 10 posts</span></header>${yours}</section>
-    <section class="panel ocard"><header><h2>Warm up a new TikTok account</h2><span class="note">before you connect it here</span></header>
-      <p class="wlead">TikTok decides in an account's first weeks whether it is a real person. An account that starts posting from an app straight away often gets 0 views on everything, and stays there. Warm it up by hand first.</p>
+    <section class="whero">${ui('flame', 26)}<div><h2>Don't connect a brand-new account.</h2>
+      <p>Every platform's safety system treats a new account that starts posting from an app as a ${hl('bot', 'bad')}. It gets ${hl('0 views', 'bad')} on everything, and often stays there. Warm it up ${hl('by hand')} first, then connect it here.</p></div></section>
+    <div class="wtimes">
+      ${time('4', 'weeks', `${icon('tiktok', 14)} TikTok`, `${hl('1 hour a day')}, every day, before connecting.`)}
+      ${time('1–2', 'weeks', `${icon('instagram', 14)}${icon('facebook', 14)}${icon('threads', 14)}${icon('youtube', 14)} Instagram, Facebook, Threads, YouTube`, `Use it by hand and ${hl('post 1 a day')} from the app.`)}
+      ${time('3', 'posts a day', 'After connecting', `${hl('At most', 'bad')} on TikTok, 1 to 2 hours apart.`)}
+    </div>
+    <section class="panel ocard"><header><h2>Warm up a new account</h2><span class="note">by hand, before connecting</span></header>
       ${steps([
-        ['Set it up on your phone', 'Profile photo, name and a bio that says what the account is about. Make it on the phone you will use, in the country you want viewers from. Don\'t switch VPNs on and off.'],
-        ['Use it by hand for 4 weeks', 'About an hour a day, without skipping days. Search your niche, watch videos to the end, like, comment, save and follow creators in it, until your For You page shows almost only your niche.'],
-        ['Post the first videos from the TikTok app', 'One a day. Scroll your niche for 10 minutes before and after each post.'],
-        ['Connect it once posts get 200+ views', 'When the manual posts reach about 200 views each, connect the account here and start scheduling.'],
+        ['Set it up on your phone', `Profile photo, name and a bio that says what the account is about. Make it ${hl('in the country you want viewers from')}. ${hl('Don\'t switch VPNs', 'bad')} on and off.`],
+        ['Use it by hand, every day', `${hl('About an hour a day')}, ${hl('no days off')}. Search your niche, watch videos to the end, ${hl('like, comment, save and follow')} creators in it, until your For You page shows almost only your niche.`],
+        ['Post the first videos from the app itself', `${hl('One a day')}. Scroll your niche for ${hl('10 minutes before and after')} each post.`],
+        ['Connect it once posts get 200+ views', `When manual posts reach ${hl('about 200 views each', 'ok')}, connect the account here and start scheduling.`],
       ])}</section>
-    <section class="panel ocard"><header><h2>Once it is connected</h2></header>
+    <section class="panel ocard"><header><h2>Once it is connected</h2><span class="note">keep warming it up</span></header>
       ${steps([
-        ['A few posts a day', 'At most 3 a day on TikTok, 1 to 2 hours apart. Build up slowly.'],
-        ['Keep scrolling', '10 minutes in your niche before and after each post, until posts reliably reach 200 views.'],
-        ['Fresh posts, not copies', 'Near-identical videos posted close together look like spam. Change the clip, the hook and the caption.'],
-        ['One niche per account', 'An account that posts about one thing is easier for TikTok to show to the right people.'],
+        ['Build up slowly', `${hl('At most 3 posts a day', 'bad')} on TikTok, ${hl('1 to 2 hours apart')}.`],
+        ['Keep scrolling', `${hl('10 minutes in your niche')} before and after each post, until posts reliably reach 200 views.`],
+        ['Fresh posts, not copies', `Near-identical videos posted close together ${hl('look like spam', 'bad')}. Change the clip, the hook and the caption.`],
+        ['One niche per account', `An account that posts about ${hl('one thing')} is easier to show to the right people.`],
       ])}</section>
-    <section class="panel ocard"><header><h2>Reading the numbers</h2></header>
-      <div class="wreads">${reads.map(([t, d]) => `<div><b>${t}</b><p>${d}</p></div>`).join('')}</div></section>
-    <section class="panel ocard"><header><h2>Instagram, Facebook, Threads and YouTube</h2></header>
-      <p class="wlead">Use a new account by hand for 1 to 2 weeks and post one thing a day from the app before connecting it. Instagram needs a Business or Creator account, and Threads needs its Instagram account linked.</p></section>
+    <section class="panel ocard wreadcard"><header><h2>Reading the numbers</h2><span class="note">views per post, on TikTok</span></header>
+      <div class="wreads">${reads.map(([c, t, d]) => `<div class="wread ${c}"><b>${t}</b><p>${d}</p></div>`).join('')}</div></section>
   </div>`;
 }
 

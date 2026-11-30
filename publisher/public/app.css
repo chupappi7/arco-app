@@ -1798,6 +1798,23 @@ kbd{font:600 12px/1 var(--mono,ui-monospace,monospace);background:var(--surface)
 
 /* Warm-up page */
 .warmup{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;align-items:start}
+.warmup .whero,.warmup .wtimes,.warmup .wreadcard{grid-column:1/-1}
+.whero{display:flex;gap:16px;align-items:flex-start;padding:20px 22px;border-radius:var(--r-panel,14px);background:var(--danger-tint);border:1px solid color-mix(in srgb,var(--danger) 30%,transparent)}
+.whero>svg{color:var(--danger);flex:none;margin-top:2px}
+.whero h2{margin:0 0 6px;font-size:20px;font-weight:700;letter-spacing:-.01em}
+.whero p{margin:0;font-size:14.5px;line-height:1.55;max-width:760px}
+.wtimes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px}
+.wtime{padding:16px 18px;border-radius:var(--r-panel,14px);background:var(--surface);border:1px solid var(--line)}
+.wtime>span{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:var(--mute)}
+.wtime b{display:block;margin:6px 0 4px;font-size:34px;font-weight:750;letter-spacing:-.02em;line-height:1.1}
+.wtime b small{font-size:15px;font-weight:600;margin-left:6px;color:var(--mute);letter-spacing:0}
+.wtime p{margin:0;font-size:13px;line-height:1.45;color:var(--mute)}
+.warmup em.hl{font-style:normal;font-weight:650;color:var(--text);text-decoration:underline 2px color-mix(in srgb,var(--saffron) 70%,transparent);text-underline-offset:3px}
+.warmup em.hl.bad{color:var(--danger);text-decoration-color:color-mix(in srgb,var(--danger) 45%,transparent)}
+.warmup em.hl.ok{color:var(--success);text-decoration-color:color-mix(in srgb,var(--success) 45%,transparent)}
+.wreads .wread{padding:12px 14px;border-radius:10px;background:var(--canvas);border-left:3px solid var(--line)}
+.wread.bad{border-left-color:var(--danger)}.wread.warn{border-left-color:var(--saffron)}.wread.ok{border-left-color:var(--success)}
+.warmup .wreads{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
 .warmup .wlead{margin:0 0 12px;font-size:13.5px;line-height:1.5;color:var(--mute)}
 .wsteps{list-style:none;margin:0;padding:0;counter-reset:w}
 .wsteps li{counter-increment:w;display:grid;grid-template-columns:26px 1fr;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line-2)}
