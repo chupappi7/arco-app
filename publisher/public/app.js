@@ -86,6 +86,7 @@ async function api(path, opts = {}) {
 
 async function boot() {
   const q = new URL(location.href).searchParams;
+  S.justConnected = !!q.get('connected');
   if (q.get('auth_error')) S.flash = { kind: 'err', text: q.get('auth_error') };
   else if (q.get('connected')) S.flash = { kind: 'ok', text: `Connected ${q.get('connected')} account${q.get('connected') === '1' ? '' : 's'}.` };
   // An invite link: kept through sign-in, accepted once signed in.
@@ -121,6 +122,7 @@ async function loadMe() {
     catch (e) { S.flash = { kind: 'err', text: e.message }; }
   }
   await fileNewAccounts();
+  warnNewTikTok(S.justConnected); S.justConnected = false;
   S.targets = []; S.tt = {};
   restoreTargets();
   const b = curBrand();
@@ -235,7 +237,7 @@ async function fileNewAccounts() {
 }
 function saveTargets() { try { localStorage.setItem(SAVED, JSON.stringify(S.targets)); } catch {} }
 
-const VIEWS = ['overview', 'compose', 'library', 'calendar', 'analytics', 'experiments', 'accounts', 'ai', 'settings'];
+const VIEWS = ['overview', 'compose', 'library', 'calendar', 'analytics', 'experiments', 'warmup', 'accounts', 'ai', 'settings'];
 const phone = () => matchMedia('(max-width:639px)').matches;
 function route() {
   S.view = (location.hash || '#overview').slice(1);
@@ -248,6 +250,7 @@ function route() {
   if (signedIn && S.view === 'drafts') loadDrafts();
   if (signedIn && S.view === 'analytics') { loadStats(); loadCompetitors(); }
   if (signedIn && S.view === 'experiments') loadExperiments();
+  if (signedIn && S.view === 'warmup') loadOvStats();
   if (signedIn && S.view === 'library') { if (S.lastView !== 'library') S.folderOpen = null; loadLibrary(); }
   S.anim = S.lastView !== S.view; S.lastView = S.view;
   render();
@@ -279,6 +282,7 @@ const UI = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', out: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
   heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
   comment: '<path d="M4 5h16v11H9l-5 4z"/>', share: '<path d="M4 13v6h16v-6M12 3v12M7 8l5-5 5 5"/>',
+  flame: '<path d="M12 3c.6 3.2 5 5.4 5 10a5 5 0 0 1-10 0c0-2.4 1.3-4 2.4-5 .3 1.5 1 2.5 2.1 3.1C11.4 8.4 12 6 12 3z"/>',
   flask: '<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
 };
@@ -295,7 +299,7 @@ function wsBox() {
 }
 
 function menu() {
-  const items = [['overview', 'Overview', 'home'], ['compose', 'Schedule', 'edit'], ['library', 'Library', 'image'], ['calendar', 'Calendar', 'cal', S.counts.failed, 'bad'], ['analytics', 'Analytics', 'chart'], ['experiments', 'Experiments', 'flask'],
+  const items = [['overview', 'Overview', 'home'], ['compose', 'Schedule', 'edit'], ['library', 'Library', 'image'], ['calendar', 'Calendar', 'cal', S.counts.failed, 'bad'], ['analytics', 'Analytics', 'chart'], ['experiments', 'Experiments', 'flask'], ['warmup', 'Warm-up', 'flame'],
     ...(can('admin') ? [['accounts', 'Accounts', 'users']] : []), ['ai', 'AI connect', 'spark']];
   const email = S.me.user?.email || '';
   return `<a class="brand-row" href="#overview"><img class="logo" src="/apple-touch-icon.png" alt="" width="30" height="30"><b>ARCO Publisher</b></a>
@@ -312,7 +316,7 @@ function menu() {
 }
 
 // The phone's bar: the four places used most, and More for the rest.
-const MORE = () => [['library', 'Library', 'image'], ['experiments', 'Experiments', 'flask'], ...(can('admin') ? [['accounts', 'Brands & accounts', 'users']] : []),
+const MORE = () => [['library', 'Library', 'image'], ['experiments', 'Experiments', 'flask'], ['warmup', 'Warm-up', 'flame'], ...(can('admin') ? [['accounts', 'Brands & accounts', 'users']] : []),
   ['ai', 'AI connect', 'spark'], ['settings', 'Settings', 'gear']];
 function tabbar() {
   const t = (k, l, i, n) => `<a href="#${k}" class="${S.view === k ? 'on' : ''}">${ui(i, 20)}${l}${n ? `<span class="tn">${n}</span>` : ''}</a>`;
@@ -333,6 +337,7 @@ const HEADS = {
   calendar: () => ['Calendar', `Everything scheduled and published, in ${tz().replace(/_/g, ' ')} time.`, `<a class="btn" href="#compose">${ui('plus', 16)}New post</a>`],
   analytics: () => ['Analytics', 'How your posts do, from the numbers each platform shares.'],
   experiments: () => ['Experiments', 'Compare groups of posts: by batch, version, hook or format from the folder tags, or by account and platform.'],
+  warmup: () => ['Warm-up', 'New accounts are shown to almost no one until the platform trusts them. Warm each one up by hand, then post here.'],
   drafts: () => ['Drafts', 'Posts saved for later. Open one to finish and schedule it.', `<a class="btn" href="#compose">${ui('plus', 16)}New post</a>`],
   accounts: () => ['Brands & accounts', `Each brand holds its TikTok, Instagram, Threads, Facebook and YouTube accounts. Pick a brand when you schedule and its accounts come with it. ${S.me.accounts.length} of ${S.me.limits.accounts} accounts connected.`, `<button class="btn" id="newbrandbtn">${ui('plus', 15)}New brand</button>`],
   settings: () => ['Settings', 'Workspace, people and your account.'],
@@ -348,7 +353,7 @@ const pageHead = (title, sub, action = '') => `<div class="pagehead"><div><h1>${
 // not, names the thing, and puts the risky action in red. Resolves to true
 // (or the typed value), or false when cancelled. `type` asks the person to type
 // a word first for things that cannot be undone.
-function ask({ title, body = '', ok = 'Confirm', danger = false, icon = '', list = [], input = null, type = null }) {
+function ask({ title, body = '', ok = 'Confirm', cancel = 'Cancel', danger = false, icon = '', list = [], input = null, type = null }) {
   return new Promise(resolve => {
     const box = $('dialogs'), back = document.activeElement;
     box.innerHTML = `<div class="dlg-bg"><div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgt" aria-describedby="dlgb">
@@ -357,7 +362,7 @@ function ask({ title, body = '', ok = 'Confirm', danger = false, icon = '', list
       ${list.length ? `<ul class="dlg-list">${list.map(([good, t]) => `<li class="${good ? 'ok' : 'no'}">${ui(good ? 'check' : 'x', 14)}<span>${t}</span></li>`).join('')}</ul>` : ''}
       ${input ? `<input type="text" id="dlgin" value="${esc(input.value || '')}" placeholder="${esc(input.placeholder || '')}" aria-label="${esc(input.label || title)}" maxlength="60">` : ''}
       ${type ? `<label class="dlg-type" for="dlgin">Type <b>${esc(type)}</b> to confirm</label><input type="text" id="dlgin" autocomplete="off" spellcheck="false">` : ''}
-      <div class="dlg-acts"><button class="btn sec" data-dlg="no">Cancel</button><button class="btn ${danger ? 'red' : ''}" data-dlg="yes" ${type ? 'disabled' : ''}>${ok}</button></div></div></div>`;
+      <div class="dlg-acts"><button class="btn sec" data-dlg="no">${cancel}</button><button class="btn ${danger ? 'red' : ''}" data-dlg="yes" ${type ? 'disabled' : ''}>${ok}</button></div></div></div>`;
     const inp = $('dlgin'), yes = box.querySelector('[data-dlg=yes]');
     const done = v => { box.innerHTML = ''; document.removeEventListener('keydown', key, true); back?.focus?.(); resolve(v); };
     const go = () => { if (yes.disabled) return; done(input ? inp.value.trim() || false : true); };
@@ -400,12 +405,12 @@ function render() {
   $('mtop').innerHTML = `<img class="logo" src="/apple-touch-icon.png" alt="" width="30" height="30">${wsBox()}<span class="bellslot"></span>`;
   $('tabbar').innerHTML = tabbar();
   $('tabbar').classList.toggle('flat', S.view === 'compose');
-  const views = { ai: aiView, library: libraryView, analytics: analyticsView, experiments: experimentsView, overview: overviewView, calendar: calendarView, drafts: draftsView, accounts: accountsView, settings: settingsView, compose: composeView };
+  const views = { ai: aiView, library: libraryView, analytics: analyticsView, experiments: experimentsView, warmup: warmupView, overview: overviewView, calendar: calendarView, drafts: draftsView, accounts: accountsView, settings: settingsView, compose: composeView };
   const head = S.view === 'overview' ? '' : pageHead(...HEADS[S.view]());
   const hadDetail = !!$('overlay'), opener = S.detail && !hadDetail ? document.activeElement?.closest?.('[data-open]')?.dataset.open : null;
   if (S.anim) { $('app').classList.remove('in'); void $('app').offsetWidth; $('app').classList.add('in'); S.anim = false;
     clearTimeout(S.animT); S.animT = setTimeout(() => $('app').classList.remove('in'), 400); }
-  $('app').innerHTML = head + (['calendar', 'analytics', 'experiments', 'drafts', 'library'].includes(S.view) ? brandChips() : '') + views[S.view]() + (['calendar', 'overview', 'analytics', 'experiments'].includes(S.view) && S.detail ? detailView() : '') + resultView();
+  $('app').innerHTML = head + (['calendar', 'analytics', 'experiments', 'warmup', 'drafts', 'library'].includes(S.view) ? brandChips() : '') + views[S.view]() + (['calendar', 'overview', 'analytics', 'experiments'].includes(S.view) && S.detail ? detailView() : '') + resultView();
   $('app').insertAdjacentHTML('afterbegin', '<span class="bellslot top"></span>');
   bind();
   drawBell();
@@ -527,7 +532,7 @@ function loadOvStats() {
   if (S.ovKey === key) return;
   S.ovKey = key; S.ovStats = statsCache.get(key) || null;
   api(statsQuery(days, 'all', ac)).then(st => { statsCache.set(key, st);
-    if (S.ovKey === key) { S.ovStats = st; if (S.view === 'overview') render(); } }).catch(() => {});
+    if (S.ovKey === key) { S.ovStats = st; if (S.view === 'overview' || S.view === 'warmup') render(); } }).catch(() => {});
 }
 const PERIOD_OPTS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']];
 const periodSeg = days => `<div class="seg" role="group" aria-label="Period">${PERIOD_OPTS.map(([d, l]) =>
@@ -799,6 +804,75 @@ function chart(series, key, { kind = 'bar', label, fmtv = num } = {}) {
 const ksplit = parts => `<span class="ksplit">${parts.map(([pl, v]) =>
   `<span title="${PLATFORM[pl]}${v == null ? ': not reported' : ''}">${icon(pl, 11)}${v == null ? '–' : num(v)}</span>`).join('')}</span>`;
 
+// ---- warm-up ------------------------------------------------------------
+//
+// New accounts get shown to almost no one until the platform trusts them.
+// The page shows where each account is, and how to warm one up by hand.
+
+const WSTAGE = { new: ['New', ''], warming: ['Warming', 'warn'], ready: ['Ready', 'ok'], stuck: ['Stuck', 'bad'] };
+const wspark = v => { if (v.length < 2) return ''; const hi = Math.max(1, ...v), w = 72, h = 20, step = w / (v.length - 1);
+  return `<svg class="wsp" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${v.map((x, i) => `${(i * step).toFixed(1)},${(h - 2 - x / hi * (h - 4)).toFixed(1)}`).join(' ')}"/></svg>`; };
+function warmRow(a) {
+  const w = a.warmup; if (!w) return ''; const [l, c] = WSTAGE[w.stage];
+  return `<div class="wrow"><div class="wtop">${icon(a.platform, 14)}<b>${who(a)}</b><span class="tag ${c}">${l}</span>${wspark(w.views)}</div>
+    <p>${w.days} day${w.days === 1 ? '' : 's'} · ${w.posts} post${w.posts === 1 ? '' : 's'}${w.median != null ? ` · ${num(w.median)} median views` : ''}. ${esc(w.next)}</p></div>`;
+}
+
+const WARM_ORDER = { stuck: 0, warming: 1, new: 2, ready: 3 };
+const steps = list => `<ol class="wsteps">${list.map(([t, d]) => `<li><b>${t}</b><span>${d}</span></li>`).join('')}</ol>`;
+function warmupView() {
+  const st = S.ovStats;
+  const accts = st ? st.accounts.filter(a => a.warmup).sort((a, b) => WARM_ORDER[a.warmup.stage] - WARM_ORDER[b.warmup.stage] || a.warmup.days - b.warmup.days) : null;
+  const yours = !accts ? `<div class="alist">${skRows(3)}</div>`
+    : accts.length ? `<div class="alist">${accts.map(warmRow).join('')}</div>`
+    : `<div class="cempty2">No accounts yet.${can('admin') ? ' <a href="#accounts">Connect one</a> once it is warmed up.' : ''}</div>`;
+  const reads = [
+    ['Under 50 views, post after post', 'About 10 posts in a row like this usually means TikTok is limiting the account. Stop posting from Publisher and go back to using it by hand for a week or two. If views don\'t come back, a fresh account warmed up properly does better than pushing this one.'],
+    ['Stuck around 200 views', 'TikTok shows it to a few people but doesn\'t know who it is for. Sharpen the niche: 2 or 3 words people search for, in the caption, the on-screen text and the first line.'],
+    ['One video stuck at 0', 'Set that video to private, close and reopen TikTok, then set it back to everyone.'],
+    ['Steady 200+ views', 'Warmed up. Post your best formats, test new hooks, and keep to a few posts a day.'],
+  ];
+  return `<div class="warmup">
+    <section class="panel ocard"><header><h2>Your accounts</h2><span class="note">from the views of each account's last 10 posts</span></header>${yours}</section>
+    <section class="panel ocard"><header><h2>Warm up a new TikTok account</h2><span class="note">before you connect it here</span></header>
+      <p class="wlead">TikTok decides in an account's first weeks whether it is a real person. An account that starts posting from an app straight away often gets 0 views on everything, and stays there. Warm it up by hand first.</p>
+      ${steps([
+        ['Set it up on your phone', 'Profile photo, name and a bio that says what the account is about. Make it on the phone you will use, in the country you want viewers from. Don\'t switch VPNs on and off.'],
+        ['Use it by hand for 4 weeks', 'About an hour a day, without skipping days. Search your niche, watch videos to the end, like, comment, save and follow creators in it, until your For You page shows almost only your niche.'],
+        ['Post the first videos from the TikTok app', 'One a day. Scroll your niche for 10 minutes before and after each post.'],
+        ['Connect it once posts get 200+ views', 'When the manual posts reach about 200 views each, connect the account here and start scheduling.'],
+      ])}</section>
+    <section class="panel ocard"><header><h2>Once it is connected</h2></header>
+      ${steps([
+        ['A few posts a day', 'At most 3 a day on TikTok, 1 to 2 hours apart. Build up slowly.'],
+        ['Keep scrolling', '10 minutes in your niche before and after each post, until posts reliably reach 200 views.'],
+        ['Fresh posts, not copies', 'Near-identical videos posted close together look like spam. Change the clip, the hook and the caption.'],
+        ['One niche per account', 'An account that posts about one thing is easier for TikTok to show to the right people.'],
+      ])}</section>
+    <section class="panel ocard"><header><h2>Reading the numbers</h2></header>
+      <div class="wreads">${reads.map(([t, d]) => `<div><b>${t}</b><p>${d}</p></div>`).join('')}</div></section>
+    <section class="panel ocard"><header><h2>Instagram, Facebook, Threads and YouTube</h2></header>
+      <p class="wlead">Use a new account by hand for 1 to 2 weeks and post one thing a day from the app before connecting it. Instagram needs a Business or Creator account, and Threads needs its Instagram account linked.</p></section>
+  </div>`;
+}
+
+// After connecting: a new TikTok account gets one reminder to warm it up.
+function warnNewTikTok(connectedNow) {
+  const k = `pub.knownAccts.${S.me?.workspace?.id}`;
+  if (!S.me?.accounts) return;
+  let known = null; try { known = JSON.parse(localStorage.getItem(k) || 'null'); } catch {}
+  try { localStorage.setItem(k, JSON.stringify(S.me.accounts.map(a => a.id))); } catch {}
+  if (!connectedNow || !known) return;
+  const fresh = S.me.accounts.filter(a => a.platform === 'tiktok' && !known.includes(a.id));
+  if (!fresh.length) return;
+  const names = fresh.map(a => `<b>${esc(a.username ? '@' + a.username : a.display_name || 'this account')}</b>`).join(', ');
+  ask({ icon: ui('flame', 22), title: fresh.length === 1 ? 'Is this TikTok account warmed up?' : 'Are these TikTok accounts warmed up?',
+    body: `New TikTok accounts that start posting from an app often get 0 views. If ${names} ${fresh.length === 1 ? 'is' : 'are'} new, warm ${fresh.length === 1 ? 'it' : 'them'} up by hand before scheduling here.`,
+    list: [[true, 'Use it by hand for about 4 weeks, an hour a day in your niche'], [true, 'Post the first videos from the TikTok app, one a day'],
+      [true, 'Schedule here once those posts reach 200+ views']],
+    ok: 'Open the warm-up guide', cancel: 'It\'s warmed up' }).then(go => { if (go) location.hash = '#warmup'; });
+}
+
 // ---- experiments ------------------------------------------------------
 // Groups of published posts side by side. Tags come from library folders;
 // numbers are the latest read or the reading at a fixed age.
@@ -921,12 +995,7 @@ function analyticsView() {
       <span class="fv">${a.limited && a.platform === 'tiktok' ? `<a class="rc" href="/api/auth/start?add=1">Reconnect</a>` : a.followers == null ? '<em>Reading…</em>' : num(a.followers)}</span>
       <span class="fc ${a.change > 0 ? 'up' : a.change < 0 ? 'down' : ''}">${a.change == null || a.change === 0 ? '' : signed(a.change)}</span></div>`;
   // Warm-up: is each account being shown to people yet.
-  const WSTAGE = { new: ['New', ''], warming: ['Warming', 'warn'], ready: ['Ready', 'ok'], stuck: ['Stuck', 'bad'] };
-  const wspark = v => { if (v.length < 2) return ''; const hi = Math.max(1, ...v), w = 72, h = 20, step = w / (v.length - 1);
-    return `<svg class="wsp" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${v.map((x, i) => `${(i * step).toFixed(1)},${(h - 2 - x / hi * (h - 4)).toFixed(1)}`).join(' ')}"/></svg>`; };
-  const warm = a => { const w = a.warmup; if (!w) return ''; const [l, c] = WSTAGE[w.stage];
-    return `<div class="wrow"><div class="wtop">${icon(a.platform, 14)}<b>${who(a)}</b><span class="tag ${c}">${l}</span>${wspark(w.views)}</div>
-      <p>${w.days} day${w.days === 1 ? '' : 's'} · ${w.posts} post${w.posts === 1 ? '' : 's'}${w.median != null ? ` · ${num(w.median)} median views` : ''}. ${esc(w.next)}</p></div>`; };
+  const warm = warmRow;
   const warming = st.accounts.filter(a => a.warmup && (a.warmup.stage !== 'ready' || a.warmup.days < 60));
   const notes = [
     st.tiktok_reconnect && `TikTok accounts connected before stats were added need one reconnect.${can('admin') ? ' <a href="/api/auth/start?add=1">Reconnect TikTok</a>' : ''}`,
@@ -946,7 +1015,7 @@ function analyticsView() {
           <div class="list">${posts.map(row).join('')}</div>` : `<div class="cempty2">No posts published ${days ? `in the last ${days} days` : 'yet'}.</div>`}
         ${posts.length && !st.tracked ? '<p class="note pnote">Numbers show a few hours after a post goes out.</p>' : ''}</section>
       <div class="aside">
-        ${warming.length ? `<section class="panel ocard"><header><h2>Warm-up</h2><span class="note">last 10 posts' views</span></header>
+        ${warming.length ? `<section class="panel ocard"><header><h2>Warm-up</h2><span class="note">last 10 posts' views</span><a class="hlink" href="#warmup">Guide</a></header>
           <div class="alist">${warming.map(warm).join('')}</div></section>` : ''}
         <section class="panel ocard"><header><h2>Followers</h2><span class="note">${st.updated_at ? `updated ${ago(st.updated_at)}` : ''}</span></header>
           <div class="ftot"><b>${F.total == null ? '–' : num(F.total)}</b>${fch}</div>
