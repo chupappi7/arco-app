@@ -821,12 +821,12 @@ const dashes = d => `<ul class="wdash">${d.map(x => `<li>${x}</li>`).join('')}</
 const steps = list => `<ol class="wsteps">${list.map(([t, d]) => `<li><b>${t}</b>${dashes(d)}</li>`).join('')}</ol>`;
 const hl = (t, c = '') => `<em class="hl ${c}">${t}</em>`;
 function warmupView() {
-  const time = (n, u, who, d) => `<div class="wtime"><span>${who}</span><b>${n}<small>${u}</small></b>${dashes(d)}</div>`;
-  const reads = [
-    ['bad', 'Under 50 views, 10 posts in a row', [`TikTok is ${hl('limiting the account', 'bad')}`, `stop posting from Publisher – use it ${hl('by hand')} for 1–2 weeks`, `no change – ${hl('a fresh, warmed-up account')} beats pushing this one`]],
-    ['warn', 'Stuck around 200 views', [`TikTok ${hl('doesn\'t know who it is for')}`, `${hl('2–3 words people search for')} – in caption, on-screen text, first line`]],
-    ['', '1 video stuck at 0', [`set it to ${hl('private')}`, 'close and reopen TikTok', 'set it back to everyone']],
-    ['ok', 'Steady 200+ views', [hl('warmed up', 'ok'), 'post your best formats', 'test new hooks – a few posts a day']],
+  const time = (label, n, u, who, d) => `<div class="wtime"><span>${who}</span><i class="wlabel">${label}</i><b>${n}<small>${u}</small></b>${dashes(d)}</div>`;
+  // Views per post, after about 10 posts: what TikTok is doing with the account.
+  const caps = [
+    ['bad', '0–50', 'Shadowbanned', [`TikTok is ${hl('not showing it', 'bad')} to anyone`, `${hl('stop posting from Publisher', 'bad')} – use it ${hl('by hand')} for 1–2 weeks`, `no change? ${hl('start a fresh account')} and warm it up`]],
+    ['warn', '50–200', 'Held back', [`TikTok ${hl('doesn\'t know who it is for')}`, `add ${hl('2–3 words people search for')} – caption, on-screen text, first line`, hl('1 niche only')]],
+    ['ok', '200+', 'Healthy', [hl('warmed up', 'ok'), `post your ${hl('best formats')}`, `test new hooks – ${hl('max 3 posts a day')}`]],
   ];
   return `<div class="warmup">
     <section class="whero">${ui('flame', 26)}<div><h2>Don't connect a brand-new account.</h2>
@@ -846,12 +846,13 @@ function warmupView() {
         ['1 niche per account', [`${hl('1 topic')} – easier to show to the right people`]],
       ])}</section>
     <div class="wtimes">
-      ${time('4', 'weeks', `${icon('tiktok', 14)} TikTok`, [`${hl('1 hour a day')} – every day`, 'before connecting'])}
-      ${time('1–2', 'weeks', `${icon('instagram', 14)}${icon('facebook', 14)}${icon('threads', 14)}${icon('youtube', 14)} Instagram, Facebook, Threads, YouTube`, [`by hand – ${hl('post 1 a day')} from the app`, `until posts reach ${hl('~200 views', 'ok')}`])}
-      ${time('3', 'posts a day', 'After connecting', [`TikTok ${hl('max', 'bad')}`, '1–2 hours apart'])}
+      ${time('Warm-up time', '4', 'weeks', `${icon('tiktok', 16)} TikTok`, [`${hl('1 hour a day')} – ${hl('every day')}`, `${hl('before')} connecting`])}
+      ${time('Warm-up time', '1–2', 'weeks', `${icon('instagram', 16)}${icon('facebook', 16)}${icon('threads', 16)}${icon('youtube', 16)} Instagram, Facebook, Threads, YouTube`, [`by hand – ${hl('post 1 a day')} from the app`, `until posts reach ${hl('200+ views', 'ok')}`])}
+      ${time('Posting limit', '3', 'posts a day', `${icon('tiktok', 16)} After connecting`, [`${hl('max', 'bad')} on TikTok`, hl('1–2 hours apart')])}
     </div>
-    <section class="panel ocard wreadcard"><header><h2>Reading the numbers</h2><span class="note">views per post, on TikTok</span></header>
-      <div class="wreads">${reads.map(([c, t, d]) => `<div class="wread ${c}"><b>${t}</b>${dashes(d)}</div>`).join('')}</div></section>
+    <section class="panel ocard wreadcard"><header><h2>What your views mean</h2><span class="note">views per post, over your last ~10 posts</span></header>
+      <div class="wcaps">${caps.map(([c, r, t, d]) => `<div class="wcap ${c}"><div class="wcaphead"><b>${r}</b><span>views</span></div><i>${t}</i>${dashes(d)}</div>`).join('')}</div>
+      <p class="wtip"><b>1 video stuck at 0?</b> Set it to ${hl('private')}, close and reopen TikTok, then set it back to everyone.</p></section>
   </div>`;
 }
 
