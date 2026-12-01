@@ -194,6 +194,8 @@ CREATE TABLE IF NOT EXISTS follower_history (
 );
 CREATE INDEX IF NOT EXISTS posts_ws ON posts(workspace_id, scheduled_at);
 CREATE INDEX IF NOT EXISTS posts_video ON posts(video_key);
+-- The cleanup looks a video up by key and status; see migrations/018.
+CREATE INDEX IF NOT EXISTS posts_video_status ON posts(video_key, workspace_id, status);
 CREATE INDEX IF NOT EXISTS posts_drafts ON posts(workspace_id, status, updated_at);
 
 -- AI generations per workspace per UTC day, for the free quota.

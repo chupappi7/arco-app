@@ -257,7 +257,9 @@ export default {
       await refreshStats(env, metaFor(env), tk, now(), Math.min(STATS_PER_TICK, spare)).catch(e => console.error('stats', e));
       await refreshCompetitors(env).catch(e => console.error('competitors', e));
       await runNotifications(env).catch(e => console.error('notifications', e));
-      await runCleanup(env);
+      // Nothing in cleanup is urgent, and each run reads the media table,
+      // so every tenth minute rather than every tick (D1 rows_read cap).
+      if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 0) await runCleanup(env);
     })());
   },
 };
