@@ -751,6 +751,8 @@ const statsAcct = (plat = S.statsPlat || 'all') => { const a = sideAcct() && acc
   return a && (plat === 'all' || platformOf(a) === plat) ? a.id : ''; };
 const statsQuery = (days, plat, ac) => `/stats?days=${days}&platform=${plat}&brand=${encodeURIComponent(curBrand())}${ac ? `&account=${encodeURIComponent(ac)}` : ''}`;
 async function loadStats(days = S.statsDays ?? 30, plat = S.statsPlat || 'all') {
+  const sa = sideAcct() && acct(sideAcct());
+  if (sa && plat !== 'all' && platformOf(sa) !== plat) plat = platformOf(sa);
   S.statsDays = days; S.statsPlat = plat; S.statsAcct = statsAcct(plat);
   const ac = S.statsAcct, key = `${days}|${plat}|${curBrand()}|${ac}`;
   S.stats = statsCache.get(key) || null;
@@ -3354,7 +3356,9 @@ function bind() {
   on('[data-uncomp]', 'click', async e => { try { await send(`/competitors/${e.currentTarget.dataset.uncomp}`, 'DELETE'); S.compOpen = null; } catch (x) { toast(x.message, 'err'); } loadCompetitors(); });
   on('[data-atrend]', 'click', e => { S.statsTrend = e.currentTarget.dataset.atrend; render(); });
   on('[data-asort]', 'click', e => { S.statsSort = e.currentTarget.dataset.asort; render(); });
-  on('[data-aplat]', 'click', e => loadStats(undefined, e.currentTarget.dataset.aplat));
+  on('[data-aplat]', 'click', e => { const pl = e.currentTarget.dataset.aplat, sa = sideAcct() && acct(sideAcct());
+    if (sa && pl !== 'all' && platformOf(sa) !== pl) { S.acct = ''; S.fAcct = 'all'; }
+    loadStats(undefined, pl); });
   const pickAcct = id => { S.acct = id; S.fAcct = id || 'all'; if (S.view === 'analytics') loadStats(); else render(); };
   on('[data-sacct]', 'click', e => { const id = e.currentTarget.dataset.sacct; pickAcct(S.acct === id ? '' : id); });
   on('#pacct', 'change', e => pickAcct(e.target.value));
