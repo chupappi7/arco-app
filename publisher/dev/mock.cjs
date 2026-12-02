@@ -7,7 +7,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..', 'public'), PORT = Number(process.env.PORT) || 4777;
 const now = () => Math.floor(Date.now() / 1000), H = h => now() + Math.round(h * 3600);
 const me = {
-  user: { id: 'u1', email: 'thinh@arco.app' }, needs_email: false, site_admin: true,
+  user: { id: 'u1', email: 'thinh@arco.app' }, needs_email: false, site_admin: true, experiments: true,
   workspace: { id: 'ws1', name: 'ARCO Agency', timezone: null, slots: { days: [1, 2, 3, 4, 5], times: ['12:30', '18:00'] }, role: 'owner', brand_scope: null },
   workspaces: [{ id: 'ws1', name: 'ARCO Agency', role: 'owner' }, { id: 'ws2', name: 'Side project', role: 'owner' }],
   accounts: [
@@ -107,6 +107,8 @@ http.createServer(async (q, r) => {
   for (const x of posts) if (x.created && x.status === 'queued' && x.scheduled_at <= now() && Date.now() - x.created > 5000) {
     if (x.fail) { x.status = 'failed'; x.fail_reason = 'Instagram could not process the images: aspect ratio not supported'; }
     else { x.status = 'published'; x.post_url = 'https://example.com/p'; } }
+  // Cookie noexp=1: someone who is not a site admin (no Experiments).
+  if (p === '/api/v1/me' && cookie.includes('noexp=1')) return j({ ...me, site_admin: false, experiments: false });
   if (p === '/api/v1/me') return j(empty ? { ...me, accounts: [], brands: [], workspace: { ...me.workspace, slots: null } }
     : cookie.includes('noslots=1') ? { ...me, workspace: { ...me.workspace, slots: null } }
     : cookie.includes('oldkey=1') ? { ...me, api_key_set: true, api_key_copyable: false, api_key_hint: null, api_key_used_at: now() - 2460 } : me);

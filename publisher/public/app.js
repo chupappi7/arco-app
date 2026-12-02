@@ -241,7 +241,7 @@ const VIEWS = ['overview', 'compose', 'library', 'calendar', 'analytics', 'exper
 const phone = () => matchMedia('(max-width:639px)').matches;
 function route() {
   S.view = (location.hash || '#overview').slice(1);
-  if (!VIEWS.includes(S.view)) S.view = 'overview';
+  if (!VIEWS.includes(S.view) || (S.view === 'experiments' && S.me && !S.me.experiments)) S.view = 'overview';
   const signedIn = !!S.me && !S.me.needs_email;
   if (signedIn && S.view === 'overview') loadOverview();
   // A month grid is unreadable on a phone: the calendar shows a week there.
@@ -298,7 +298,7 @@ function wsBox() {
 }
 
 function menu() {
-  const items = [['overview', 'Overview', 'home'], ['compose', 'Schedule', 'edit'], ['library', 'Library', 'image'], ['calendar', 'Calendar', 'cal', S.counts.failed, 'bad'], ['analytics', 'Analytics', 'chart'], ['experiments', 'Experiments', 'flask'], ['warmup', 'Warm-up', 'flame'],
+  const items = [['overview', 'Overview', 'home'], ['compose', 'Schedule', 'edit'], ['library', 'Library', 'image'], ['calendar', 'Calendar', 'cal', S.counts.failed, 'bad'], ['analytics', 'Analytics', 'chart'], ...(S.me.experiments ? [['experiments', 'Experiments', 'flask']] : []), ['warmup', 'Warm-up', 'flame'],
     ...(can('admin') ? [['accounts', 'Accounts', 'users']] : []), ['ai', 'AI connect', 'spark']];
   const email = S.me.user?.email || '';
   return `<a class="brand-row" href="#overview"><img class="logo" src="/apple-touch-icon.png" alt="" width="30" height="30"><b>ARCO Publisher</b></a>
@@ -315,7 +315,7 @@ function menu() {
 }
 
 // The phone's bar: the four places used most, and More for the rest.
-const MORE = () => [['library', 'Library', 'image'], ['experiments', 'Experiments', 'flask'], ['warmup', 'Warm-up', 'flame'], ...(can('admin') ? [['accounts', 'Brands & accounts', 'users']] : []),
+const MORE = () => [['library', 'Library', 'image'], ...(S.me.experiments ? [['experiments', 'Experiments', 'flask']] : []), ['warmup', 'Warm-up', 'flame'], ...(can('admin') ? [['accounts', 'Brands & accounts', 'users']] : []),
   ['ai', 'AI connect', 'spark'], ['settings', 'Settings', 'gear']];
 function tabbar() {
   const t = (k, l, i, n) => `<a href="#${k}" class="${S.view === k ? 'on' : ''}">${ui(i, 20)}${l}${n ? `<span class="tn">${n}</span>` : ''}</a>`;
@@ -1481,7 +1481,7 @@ function folderDetail(f) {
         ${S.me.brands.map(x => `<option value="${x.id}" ${f.brand_id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <label class="f" for="fnoteinp">Note <span class="note">for whoever writes the caption: the offer, a code, what to stress, "not before Friday"</span></label>
       <textarea id="fnoteinp" maxlength="2000" placeholder="e.g. 20% off with code BF20. Don't post before Friday.">${esc(f.note || '')}</textarea>
-      <label class="f" for="ftagsinp">Tags <span class="note">what this post is, to compare later in Experiments: batch, version, hook, format, topic</span></label>
+      <label class="f" for="ftagsinp">Tags <span class="note">what this post is${S.me.experiments ? ', to compare later in Experiments' : ''}: batch, version, hook, format, topic</span></label>
       <input type="text" id="ftagsinp" value="${esc(tagText(f.tags))}" placeholder="batch: series 6, version: refined, hook: problem, format: 3d promo">
       <div class="fsave"><button class="btn sec" id="fsave">Save</button></div>
     </div>

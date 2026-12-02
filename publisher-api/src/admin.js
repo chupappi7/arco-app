@@ -25,6 +25,20 @@ export async function needSiteAdmin(env, who) {
   return user.email;
 }
 
+// Experiments are for the site admins only: in the app for an admin signed
+// in, and over an API key for a workspace an admin belongs to.
+export async function canExperiment(env, who) {
+  const list = adminEmails(env);
+  if (!list.length || !who?.ws) return false;
+  if (who.via === 'session') {
+    const user = who.userId ? await env.DB.prepare('SELECT email FROM users WHERE id = ?').bind(who.userId).first() : null;
+    return !!user && list.includes(String(user.email).toLowerCase());
+  }
+  const row = await env.DB.prepare(`SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.workspace_id = ? AND lower(u.email) IN (${list.map(() => '?').join(',')}) LIMIT 1`).bind(who.ws, ...list).first();
+  return !!row;
+}
+
 export async function isBlocked(env, kind, value) {
   if (!value) return false;
   return !!(await env.DB.prepare('SELECT 1 FROM blocks WHERE kind = ? AND value = ?').bind(kind, String(value)).first());

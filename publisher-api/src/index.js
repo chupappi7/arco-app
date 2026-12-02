@@ -22,7 +22,7 @@ import { refreshStats, getStats, STATS_PER_TICK } from './stats.js';
 import { listBrands, createBrand, renameBrand, deleteBrand, assign } from './brands.js';
 import { listCompetitors, addCompetitor, removeCompetitor, refreshCompetitors } from './competitors.js';
 import { listNotifications, markSeen, runNotifications } from './notifications.js';
-import { needSiteAdmin, adminEmails, assertActive, adminOverview, adminWorkspace, suspendWorkspace, unsuspendWorkspace,
+import { needSiteAdmin, adminEmails, canExperiment, assertActive, adminOverview, adminWorkspace, suspendWorkspace, unsuspendWorkspace,
   adminDeleteWorkspace, listBlocks, addBlock, removeBlock } from './admin.js';
 
 async function me(req, env, { who }) {
@@ -32,6 +32,7 @@ async function me(req, env, { who }) {
   return json({
     user: user ? { id: who.userId, email: user.email } : null,
     site_admin: !!user && who.via === 'session' && adminEmails(env).includes(user.email),
+    experiments: await canExperiment(env, who),
     // A workspace from before email sign-in: the page asks for an email.
     needs_email: who.via === 'legacy',
     workspace: { id: ws, name: row?.name || 'My workspace', timezone: row?.timezone || null, slots: row?.slots ? JSON.parse(row.slots) : null, role: who.role, brand_scope: who.scope },
@@ -171,6 +172,7 @@ export const ROUTES = [
   ['GET', '/v1/stats', async (req, env, { who, url }) => json(await getStats(env, who, Number(url.searchParams.get('days') || 7),
     undefined, url.searchParams.get('platform') || 'all', url.searchParams.get('brand') || 'all', url.searchParams.get('account') || null)), 'member'],
   ['GET', '/v1/experiments', async (req, env, { who, url }) => {
+    if (!(await canExperiment(env, who))) throw new HttpError(404, 'Not found');
     const q = url.searchParams, where = {};
     for (const [k, v] of q) if (k.startsWith('tag.')) where[k.slice(4)] = v;
     return json(await comparePosts(env, who, { by: q.get('by') || 'batch', age: q.get('age') || 'latest', days: q.get('days') || 90,

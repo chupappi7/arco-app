@@ -35,6 +35,25 @@ describe('site admin', () => {
     kevin = await signUp(baseEnv, 'kevin@test.dev');
   });
 
+  it('keeps Experiments to the site admins, in the app and over their API key', async () => {
+    expect((await as(kevin.sid, '/v1/experiments')).status).toBe(404);
+    expect((await (await as(kevin.sid, '/v1/me')).json()).experiments).toBe(false);
+    expect((await as(admin.sid, '/v1/experiments')).status).toBe(200);
+    expect((await (await as(admin.sid, '/v1/me')).json()).experiments).toBe(true);
+    const names = async sid => {
+      const { api_key } = await (await as(sid, '/v1/api-key', 'POST')).json();
+      const h = { Authorization: `Bearer ${api_key}` };
+      const list = await (await callWorker('/mcp', { method: 'POST', headers: h, body: { jsonrpc: '2.0', id: 1, method: 'tools/list' }, env: { ADMIN_EMAILS: env.ADMIN_EMAILS } })).json();
+      const call = await (await callWorker('/mcp', { method: 'POST', headers: h, body: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'compare_posts', arguments: {} } }, env: { ADMIN_EMAILS: env.ADMIN_EMAILS } })).json();
+      return { tools: list.result.tools.map(t => t.name), call };
+    };
+    const k = await names(kevin.sid), a = await names(admin.sid);
+    expect(k.tools).not.toContain('compare_posts');
+    expect(k.call.error.code).toBe(-32602);
+    expect(a.tools).toContain('compare_posts');
+    expect(a.call.result.isError).toBeFalsy();
+  });
+
   it('is invisible to everyone not in ADMIN_EMAILS, API keys included', async () => {
     expect((await as(kevin.sid, '/v1/admin/overview')).status).toBe(404);
     const { api_key } = await (await as(admin.sid, '/v1/api-key', 'POST')).json();

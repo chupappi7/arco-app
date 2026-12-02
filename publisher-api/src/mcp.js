@@ -8,6 +8,7 @@ import { getFolder } from './folders.js';
 import { getStats, PERIODS } from './stats.js';
 import { comparePosts, AGES } from './experiments.js';
 import { cancelPost, retryPost } from './posts.js';
+import { canExperiment } from './admin.js';
 import { workspaceInfo, resolveBrand, freeSlots, schedulePlan, undoBatch, editPost, findPosts, when, parseWhen, MAX_PLAN } from './planner.js';
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, IG_MAX_IMAGES, IG_MAX_CAPTION, IG_MAX_HASHTAGS, MIN_LEAD_SECONDS, YT_MAX_TITLE } from './limits.js';
 import { wsOf } from './scope.js';
@@ -338,6 +339,8 @@ async function uploadFiles(c, a) {
 // ---- JSON-RPC ---------------------------------------------------------------------
 
 const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+// Tools only the site admins' workspaces see.
+const ADMIN_TOOLS = ['compare_posts'];
 const listed = TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(annotations ? { annotations } : {}) }));
 
 async function handle(msg, c) {
@@ -352,9 +355,12 @@ async function handle(msg, c) {
         serverInfo: { name: 'arco-publisher', title: 'ARCO Publisher', version: '1.0.0' },
         instructions: INSTRUCTIONS } };
     case 'ping': return { jsonrpc: '2.0', id, result: {} };
-    case 'tools/list': return { jsonrpc: '2.0', id, result: { tools: listed } };
+    case 'tools/list': {
+      const hide = (await canExperiment(c.env, c.who)) ? [] : ADMIN_TOOLS;
+      return { jsonrpc: '2.0', id, result: { tools: listed.filter(t => !hide.includes(t.name)) } };
+    }
     case 'tools/call': {
-      const tool = TOOLS.find(t => t.name === params.name);
+      const tool = ADMIN_TOOLS.includes(params.name) && !(await canExperiment(c.env, c.who)) ? null : TOOLS.find(t => t.name === params.name);
       if (!tool) return rpcError(id, -32602, `Unknown tool: ${params.name}`);
       try {
         const out = await tool.run(c, params.arguments || {});
