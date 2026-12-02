@@ -1027,8 +1027,7 @@ function analyticsView() {
       </div>
     </div>
     ${competitorsView(st)}
-    ${notes.length ? `<div class="snotes">${notes.map(n => `<p>${n}</p>`).join('')}</div>` : ''}
-    ${S.detail ? detailView() : ''}`;
+    ${notes.length ? `<div class="snotes">${notes.map(n => `<p>${n}</p>`).join('')}</div>` : ''}`;
 }
 
 // Shown wherever accounts get connected: a new account connected straight
