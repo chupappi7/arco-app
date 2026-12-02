@@ -171,4 +171,26 @@ describe('posts routes', () => {
     expect(res.status).toBe(400);
     expect((await env.DB.prepare('SELECT status FROM posts WHERE id = ?').bind(a.id).first()).status).toBe('queued');
   });
+
+  it('follows the account inbox mode, lets a post override it, and refuses a sixth draft in 24 hours', async () => {
+    const { h, account_id } = await setup();
+    const up = async () => (await (await callWorker('/v1/media', { method: 'POST',
+      headers: { ...h, 'Content-Type': 'image/jpeg' }, body: JPEG })).json()).key;
+    const at = Math.floor(Date.now() / 1000) + 3600;
+    const make = async (extra = {}, i = 0) => callWorker('/v1/posts', { method: 'POST', headers: h,
+      body: { account_id, image_keys: [await up()], settings: { ...settings, ...extra }, scheduled_at: at + i * 600 } });
+
+    expect((await (await make()).json()).settings.inbox).toBe(false);
+    const on = await callWorker(`/v1/accounts/${account_id}`, { method: 'PATCH', headers: h, body: { inbox_mode: true } });
+    expect(await on.json()).toMatchObject({ inbox_mode: true });
+    const acc = (await (await callWorker('/v1/accounts', { headers: h })).json()).accounts[0];
+    expect(acc.inbox_mode).toBe(true);
+    expect(acc.brand_id).toBe(null);
+    expect((await (await make({}, 1)).json()).settings.inbox).toBe(true);
+    expect((await (await make({ inbox: false }, 2)).json()).settings.inbox).toBe(false);
+    for (let i = 3; i < 7; i++) expect((await make({}, i)).status).toBe(200);
+    const sixth = await make({}, 7);
+    expect(sixth.status).toBe(409);
+    expect((await sixth.json()).error).toMatch(/5 waiting/);
+  });
 });

@@ -56,3 +56,9 @@ export const YT_PRIVACY = ['public', 'unlisted', 'private'];
 export const TH_MAX_IMAGES = 20;
 export const TH_MAX_CAPTION = 500;
 export const TH_VIDEO_MAX_MS = 5 * 60_000;
+// TikTok inbox mode: at most 5 drafts waiting per account in any 24 hours,
+// until the person posts them. A sent draft is checked every 10 minutes for
+// 14 days to learn when it went live.
+export const INBOX_MAX_PENDING = 5;
+export const INBOX_CHECK_EVERY = 600;
+export const INBOX_WATCH = 14 * 86400;

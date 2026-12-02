@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   token_updated_at INTEGER NOT NULL,
   followers INTEGER,                       -- last follower count read from the platform
   stats_at INTEGER,                        -- when it was read
-  insights_denied_at INTEGER               -- the account's token cannot read insights (views, reach)
+  insights_denied_at INTEGER,              -- the account's token cannot read insights (views, reach)
+  inbox_mode INTEGER NOT NULL DEFAULT 0    -- TikTok: 1 sends new posts to the app as drafts the person posts
 );
 CREATE INDEX IF NOT EXISTS accounts_ws ON accounts(workspace_id);
 CREATE INDEX IF NOT EXISTS accounts_meta_user ON accounts(meta_user_id);

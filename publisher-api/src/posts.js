@@ -3,7 +3,7 @@ import { randomToken } from './crypto.js';
 import { getAccount, accessTokenFor, isTikTok } from './accounts.js';
 import { wsOf, inScope } from './scope.js';
 import { viewUrl } from './media.js';
-import { MAX_IMAGES, MAX_QUEUED, MAX_DRAFTS, MIN_LEAD_SECONDS, KEEP_AFTER_DONE, PRIVACY,
+import { INBOX_MAX_PENDING, MAX_IMAGES, MAX_QUEUED, MAX_DRAFTS, MIN_LEAD_SECONDS, KEEP_AFTER_DONE, PRIVACY,
   IG_MAX_IMAGES, IG_MAX_CAPTION, IG_MAX_HASHTAGS, FB_MAX_CAPTION, TIKTOK_VIDEO_CAPTION,
   IG_REEL_MIN_MS, IG_REEL_MAX_MS, FB_VIDEO_MAX_MS, TH_MAX_IMAGES, TH_MAX_CAPTION, TH_VIDEO_MAX_MS, YT_MAX_TITLE, YT_MAX_DESCRIPTION, YT_VIDEO_MAX_MS, YT_PRIVACY } from './limits.js';
 
@@ -55,6 +55,8 @@ export function validatePost(input, t = now(), platform = 'tiktok', { draft = fa
     ...(video ? { disable_duet: !!s.disable_duet, disable_stitch: !!s.disable_stitch } : { auto_add_music: true }),
     brand_organic: !!s.brand_organic,
     branded_content: !!s.branded_content,
+    // Inbox mode: send it to the TikTok app as a draft. Left out, the account's setting decides.
+    ...(s.inbox == null ? {} : { inbox: !!s.inbox }),
   };
   if (draft && !s.privacy_level) return { ...base, settings: { privacy_level: '', ...toggles } };
   if (!PRIVACY.includes(s.privacy_level)) bad('Choose who can view this post');
@@ -163,6 +165,17 @@ export async function createPost(env, tk, w, input) {
   const { n } = await env.DB.prepare(`SELECT COUNT(*) AS n FROM posts WHERE workspace_id = ? AND status = ?`).bind(ws, kind).first();
   if (n - (replaces && !draft ? 1 : 0) >= cap) {
     throw new HttpError(409, draft ? `You can keep at most ${MAX_DRAFTS} drafts` : `You can have at most ${MAX_QUEUED} posts waiting at a time`);
+  }
+
+  if (isTikTok(account) && p.settings.inbox == null) p.settings.inbox = !!account.inbox_mode;
+  if (isTikTok(account) && p.settings.inbox && !draft) {
+    // TikTok refuses a sixth draft waiting in 24 hours; catch it now, not at post time.
+    const { n: near } = await env.DB.prepare(`SELECT COUNT(*) AS n FROM posts WHERE account_id = ? AND status IN ('queued', 'publishing', 'inbox')
+        AND json_extract(settings, '$.inbox') = 1 AND scheduled_at > ? AND scheduled_at < ? AND id != ?`)
+      .bind(account.id, p.scheduled_at - 86400, p.scheduled_at + 86400, replaces || '').first();
+    if (near >= INBOX_MAX_PENDING) {
+      throw new HttpError(409, `@${account.username} already has ${near} TikTok inbox drafts within 24 hours of this time, and TikTok allows ${INBOX_MAX_PENDING} waiting. Pick a time further out, or post the waiting drafts first.`, 'inbox_full');
+    }
   }
 
   const marks = p.image_keys.map(() => '?').join(',');

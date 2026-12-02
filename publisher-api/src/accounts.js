@@ -6,9 +6,17 @@ import { ytFor } from './youtube.js';
 
 export async function listAccounts(env, w) {
   const sc = inScope(w);
-  const { results } = await env.DB.prepare(`SELECT id, platform, username, display_name, avatar_url, needs_reconnect, brand_id
+  const { results } = await env.DB.prepare(`SELECT id, platform, username, display_name, avatar_url, needs_reconnect, brand_id, inbox_mode
       FROM accounts WHERE workspace_id = ?${sc.sql} ORDER BY connected_at`).bind(wsOf(w), ...sc.binds).all();
-  return results.map(r => ({ ...r, needs_reconnect: !!r.needs_reconnect }));
+  return results.map(r => ({ ...r, needs_reconnect: !!r.needs_reconnect, inbox_mode: !!r.inbox_mode }));
+}
+
+// TikTok inbox mode for one account: new posts go to the TikTok app as drafts.
+export async function setInboxMode(env, w, id, on) {
+  const account = await getAccount(env, w, id);
+  if (!isTikTok(account)) throw new HttpError(400, 'Inbox mode is for TikTok accounts');
+  await env.DB.prepare('UPDATE accounts SET inbox_mode = ? WHERE id = ?').bind(on ? 1 : 0, id).run();
+  return { id, inbox_mode: !!on };
 }
 
 export async function getAccount(env, w, id) {

@@ -235,4 +235,43 @@ describe('publishNow', () => {
     expect(p.status).toBe('publishing');
     expect(p.publish_id).toBe('pub-1');
   });
+
+  it('sends an inbox post to the TikTok app as a draft, then marks it published once posted there', async () => {
+    await seed();
+    await env.DB.prepare('UPDATE posts SET settings = ?, caption = ? WHERE id = ?')
+      .bind(JSON.stringify({ ...JSON.parse(settings), inbox: true }), 'hello', 'pst_acc_1_0').run();
+    let body, state = 'SEND_TO_USER_INBOX', creator = 0;
+    const tk = fakeTk({ initPhoto: async (at, b) => { body = b; return { publish_id: 'pub-in' }; },
+      creatorInfo: async () => { creator++; return {}; },
+      status: async () => (state === 'done' ? { status: 'PUBLISH_COMPLETE', publicaly_available_post_id: ['7500000000000000009'] } : { status: state }) });
+    await tick(env, tk, T);
+    expect(body).toMatchObject({ post_mode: 'MEDIA_UPLOAD', post_info: { description: 'hello' } });
+    expect(body.post_info.privacy_level).toBeUndefined();
+    expect(creator).toBe(0);
+    expect(await post('pst_acc_1_0')).toMatchObject({ status: 'inbox', publish_id: 'pub-in' });
+
+    await tick(env, tk, T + 60);              // not due for another check yet
+    state = 'done';
+    await tick(env, tk, T + 60);
+    expect((await post('pst_acc_1_0')).status).toBe('inbox');
+    await tick(env, tk, T + 700);
+    expect(await post('pst_acc_1_0')).toMatchObject({ status: 'published', public_post_id: '7500000000000000009' });
+  });
+
+  it('sends an inbox video through the inbox endpoint, and explains a full inbox', async () => {
+    await seed({ posts: 2 });
+    const inbox = JSON.stringify({ ...JSON.parse(settings), inbox: true });
+    await env.DB.prepare(`UPDATE posts SET settings = ?, video_key = 'ws_1/v.mp4', image_keys = '[]' WHERE id = 'pst_acc_1_0'`).bind(inbox).run();
+    await env.DB.prepare(`UPDATE posts SET settings = ? WHERE id = 'pst_acc_1_1'`).bind(inbox).run();
+    let video;
+    const tk = fakeTk({ initInboxVideo: async (at, b) => { video = b; return { publish_id: 'pub-v' }; },
+      initPhoto: async () => { throw new TikTokError('too many', { code: 'spam_risk_too_many_pending_share', httpStatus: 403 }); },
+      status: async () => ({ status: 'PROCESSING_DOWNLOAD' }) });
+    await tick(env, tk, T);
+    await tick(env, tk, T + 60);
+    expect(video).toEqual({ source_info: { source: 'PULL_FROM_URL', video_url: 'https://arco-publisher.vercel.app/media/ws_1/v.mp4' } });
+    expect((await post('pst_acc_1_0')).status).toBe('publishing');
+    expect(await post('pst_acc_1_1')).toMatchObject({ status: 'failed' });
+    expect((await post('pst_acc_1_1')).fail_reason).toMatch(/5 inbox drafts/);
+  });
 });

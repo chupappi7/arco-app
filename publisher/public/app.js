@@ -358,7 +358,7 @@ function ask({ title, body = '', ok = 'Confirm', cancel = 'Cancel', danger = fal
     box.innerHTML = `<div class="dlg-bg"><div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgt" aria-describedby="dlgb">
       ${icon ? `<div class="dlg-ic ${danger ? 'bad' : ''}">${icon}</div>` : ''}
       <h2 id="dlgt">${title}</h2>${body ? `<p id="dlgb">${body}</p>` : ''}
-      ${list.length ? `<ul class="dlg-list">${list.map(([good, t]) => `<li class="${good ? 'ok' : 'no'}">${ui(good ? 'check' : 'x', 14)}<span>${t}</span></li>`).join('')}</ul>` : ''}
+      ${list.length ? `<ul class="dlg-list">${list.map(([good, t]) => `<li class="${good ? 'ok' : good === null ? 'warn' : 'no'}">${ui(good ? 'check' : good === null ? 'flame' : 'x', 14)}<span>${t}</span></li>`).join('')}</ul>` : ''}
       ${input ? `<input type="text" id="dlgin" value="${esc(input.value || '')}" placeholder="${esc(input.placeholder || '')}" aria-label="${esc(input.label || title)}" maxlength="60">` : ''}
       ${type ? `<label class="dlg-type" for="dlgin">Type <b>${esc(type)}</b> to confirm</label><input type="text" id="dlgin" autocomplete="off" spellcheck="false">` : ''}
       <div class="dlg-acts"><button class="btn sec" data-dlg="no">${cancel}</button><button class="btn ${danger ? 'red' : ''}" data-dlg="yes" ${type ? 'disabled' : ''}>${ok}</button></div></div></div>`;
@@ -622,8 +622,8 @@ function overviewView() {
     return [...m.entries()].map(([k, ps]) => ({ k, ps, at: ps[0].scheduled_at })); };
   const stOf = p => (next && p.id === next.id ? 'next' : p.status);
   const gSt = ps => { const s = ps.map(stOf);
-    return s.includes('failed') ? 'failed' : s.includes('next') ? 'next' : s.every(x => x === 'published') ? 'published' : s.includes('publishing') ? 'publishing' : 'queued'; };
-  const sfx = st => (st === 'failed' ? ' · failed' : st === 'next' ? ' · next' : '');
+    return s.includes('failed') ? 'failed' : s.includes('next') ? 'next' : s.every(x => x === 'published') ? 'published' : s.includes('publishing') ? 'publishing' : s.includes('inbox') ? 'inbox' : 'queued'; };
+  const sfx = st => (st === 'failed' ? ' · failed' : st === 'next' ? ' · next' : st === 'inbox' ? ' · in inbox' : '');
   const tile = p => { const st = stOf(p), a = all.find(x => x.id === p.account_id);
     return `<button class="opt ${st}" data-open="${p.id}" style="--bc:${brandHue(a?.brand_id)}" title="Open post">
       <span class="oth">${thumb(p)}<span class="pb">${icon(p.platform || 'tiktok', 9)}</span></span>
@@ -1854,6 +1854,8 @@ function ttCard(id) {
     ${S.set.branded && (i.privacy_level_options || []).includes('SELF_ONLY') ? '<p class="note">Branded content cannot be private, so "Only me" is unavailable.</p>' : ''}
     ${row('Allow comments', i.comment_disabled ? 'Turned off in this account\'s TikTok settings.' : '',
       `<input type="checkbox" data-cm="${id}" ${t.comment && !i.comment_disabled ? 'checked' : ''} ${i.comment_disabled ? 'disabled' : ''}>`)}
+    ${row('Send to my TikTok inbox', t.inbox ? `It arrives in the TikTok app as a draft. You post it yourself${S.video ? ', pasting the caption' : ''}. 5 waiting drafts a day at most.` : 'Post it yourself from the TikTok app. Good for new accounts.',
+      `<input type="checkbox" data-inb="${id}" ${t.inbox ? 'checked' : ''}>`)}
   </div>`;
 }
 
@@ -2065,7 +2067,7 @@ function toggleTarget(id, on, draw = true) {
 // Creator info is read fresh each time an account is picked, never reused
 // from an earlier session: the options are TikTok's, as of now.
 async function loadInfo(id) {
-  S.tt[id] = { ...(S.tt[id] || {}), info: null, err: null, privacy: '' };
+  S.tt[id] = { inbox: !!acct(id)?.inbox_mode, ...(S.tt[id] || {}), info: null, err: null, privacy: '' };
   try { S.tt[id].info = await api(`/accounts/${id}/creator-info`); }
   catch (e) { S.tt[id].err = e.code === 'needs_reconnect' ? 'Reconnect this account in Accounts.' : e.message; }
   render();
@@ -2133,20 +2135,77 @@ async function keysFor(platforms, { raw = false } = {}) {
         igKeys = made.map(k => k || copies.shift());
       }
       out.push(igUsed ? await copy(igKeys) : igKeys); igUsed = true;
+    } else if (p === 'tiktok' && !raw && plain.some(k => !/\.jpe?g$/.test(k))) {
+      // TikTok photo posts take JPG or WebP; PNGs go as JPG copies.
+      const made = [];
+      for (const m of S.images) made.push(/\.jpe?g$/.test(m.key) ? null : await toJpeg(m));
+      const reuse = made.map((k, n) => k ? null : plain[n]).filter(Boolean);
+      const copies = reuse.length ? await copy(reuse) : [];
+      out.push(made.map(k => k || copies.shift()));
     } else {
       out.push(plainUsed ? await copy(plain) : plain); plainUsed = true;
     }
   }
   return out;
 }
+async function toJpeg(m) {
+  const bmp = await bitmap(m), c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0);
+  const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
+  return (await api('/media', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob })).key;
+}
 
 // What a TikTok post sends: music for photos, duet and stitch for a video.
 const ttSettings = (t, privacy) => ({ privacy_level: privacy, disable_comment: !t.comment || !!t.info?.comment_disabled,
   ...(S.video ? { disable_duet: !S.set.duet, disable_stitch: !S.set.stitch } : { auto_add_music: true }),
-  brand_organic: S.set.disclose && S.set.brand, branded_content: S.set.disclose && S.set.branded });
+  brand_organic: S.set.disclose && S.set.brand, branded_content: S.set.disclose && S.set.branded, inbox: !!t.inbox });
+
+// Checks before scheduling: what each platform will do with these files,
+// said now instead of as a failure at post time. Each entry is one line.
+const shape = r => (r < 0.62 ? '9:16' : r < 0.9 ? '4:5' : r < 1.1 ? 'square' : 'landscape');
+function videoShape(url) {
+  return new Promise(res => {
+    const v = document.createElement('video'), done = x => { clearTimeout(t); v.removeAttribute('src'); v.load(); res(x); };
+    const t = setTimeout(() => done(null), 6000);
+    v.preload = 'metadata'; v.muted = true;
+    v.onloadedmetadata = () => done(v.videoWidth ? { w: v.videoWidth, h: v.videoHeight } : { unreadable: true });
+    v.onerror = () => done({ unreadable: true });
+    v.src = url;
+  });
+}
+async function preflight(platforms) {
+  const has = p => platforms.includes(p), out = [];
+  if (S.video) {
+    const m = await videoShape(S.video.url);
+    if (m?.unreadable) out.push(`<b>This video may not play on the platforms.</b> Your browser can't read it, which usually means a format like HEVC. Re-export it as MP4 (H.264) to be safe.`);
+    else if (m && m.w > m.h) {
+      const where = ['tiktok', 'instagram', 'facebook', 'youtube'].filter(has).map(p => ({ tiktok: 'TikTok', instagram: 'Reels', facebook: 'Facebook Reels', youtube: 'Shorts' })[p]);
+      if (where.length) out.push(`<b>The video is landscape.</b> ${where.join(', ')} show${where.length === 1 ? 's' : ''} it with black bars${has('youtube') ? ', and YouTube posts it as a normal video, not a Short' : ''}. Vertical 9:16 works best.`);
+    }
+    return out;
+  }
+  if (!S.images.length) return out;
+  const dims = await Promise.all(S.images.map(m => bitmap(m).then(b => b.width / b.height).catch(() => null)));
+  if (has('instagram')) {
+    const target = clampRatio(dims[0] || 1);
+    const off = dims.filter(r => r != null && Math.abs(r - target) >= 0.01).length;
+    if (dims[0] != null && Math.abs(dims[0] - target) >= 0.01) out.push(`<b>Instagram:</b> the first photo is ${shape(dims[0])}, outside what Instagram allows (4:5 to 1.91:1), so it gets a blurred border${off > 1 ? ', and so do the others' : ''}.`);
+    else if (off) out.push(`<b>Instagram:</b> ${off} photo${off === 1 ? ' has' : 's have'} a different shape from the first one. Instagram makes every slide the first photo's shape (${shape(target)}), so ${off === 1 ? 'it gets' : 'they get'} a blurred border.`);
+  }
+  if (has('tiktok')) {
+    const wide = dims.filter(r => r != null && r > 1.1).length;
+    if (wide) out.push(`<b>TikTok:</b> ${wide} photo${wide === 1 ? ' is' : 's are'} landscape. TikTok shows photos full screen, so ${wide === 1 ? 'it gets' : 'they get'} wide black bars. 9:16 or 4:5 looks best.`);
+  }
+  return out;
+}
 
 async function submit() {
   if (missing() || S.busy) return;
+  const warn = await preflight([...new Set(S.targets.map(id => platformOf(acct(id))))]).catch(() => []);
+  const verb = S.when === 'later' ? 'Schedule' : S.when === 'queue' ? 'Add to queue' : 'Post';
+  if (warn.length && !await ask({ title: 'Check before posting', icon: ui('flame', 22), list: warn.map(t => [null, t]),
+    body: 'Nothing here stops the post. Fix it first, or go ahead as it is.', ok: `${verb} anyway`, cancel: 'Go back' })) return;
   S.busy = true; S.status = { kind: '', text: 'Sending…' }; render();
   const jobs = S.targets.map(id => ({ id, platform: platformOf(acct(id)) }))
     .sort((a, b) => ORDER.indexOf(a.platform) - ORDER.indexOf(b.platform));
@@ -2195,7 +2254,7 @@ async function watch(ids) {
     catch { continue; }   // one failed check is not a result; keep watching
     for (const p of posts) { const i = R.posts.findIndex(x => x.id === p.id); if (i >= 0) R.posts[i] = p; }
     if (S.result === R && R.open) render();
-    if (R.posts.every(p => p.status === 'published' || p.status === 'failed')) break;
+    if (R.posts.every(p => ['published', 'failed', 'inbox'].includes(p.status))) break;
   }
   if (S.result === R && R.open) return;
   // The sheet was closed: say how it went in a toast.
@@ -2208,17 +2267,19 @@ async function watch(ids) {
 function resultView() {
   const R = S.result;
   if (!R?.open) return '';
-  const done = R.posts.filter(p => p.status === 'published').length, failed = R.posts.filter(p => p.status === 'failed').length;
+  const done = R.posts.filter(p => p.status === 'published' || p.status === 'inbox').length, failed = R.posts.filter(p => p.status === 'failed').length;
   const pending = R.posts.length - done - failed;
   const first = Math.min(...R.posts.map(p => p.scheduled_at));
   const title = R.scheduled ? `Scheduled for ${fmt(first, { weekday: 'short', month: 'short', day: 'numeric' })} · ${at(first)}`
     : pending ? `Posting to ${R.posts.length} account${R.posts.length === 1 ? '' : 's'}…`
-    : failed ? `${done} published, ${failed} failed` : `Published to ${done} account${done === 1 ? '' : 's'}`;
+    : failed ? `${done} done, ${failed} failed` : R.posts.every(p => p.status === 'inbox') ? `Sent to your TikTok inbox`
+    : `Published to ${done} account${done === 1 ? '' : 's'}`;
   const state = R.scheduled ? 'ok' : pending ? 'busy' : failed ? 'bad' : 'ok';
   const row = p => {
     const a = acct(p.account_id);
     const right = R.scheduled ? `<span class="rs">${at(p.scheduled_at)}${dayOf(p.scheduled_at) !== dayOf(first) ? ` ${fmt(p.scheduled_at, { weekday: 'short' })}` : ''}</span>`
       : p.status === 'published' ? `<span class="rs ok">${ui('check', 14)}Published</span>${p.post_url ? `<a class="btn sec sm" href="${esc(p.post_url)}" target="_blank" rel="noopener">View</a>` : ''}`
+      : p.status === 'inbox' ? `<span class="rs ok">${ui('check', 14)}In TikTok inbox</span>${copyBtn(p.caption, 'Copy caption')}`
       : p.status === 'failed' ? `<span class="rs bad">Failed</span><button class="btn sec sm" data-retry="${p.id}">Retry</button>`
       : '<span class="rs"><i class="spin"></i>Posting…</span>';
     return `<div class="rrow">${withBadge(avatar(a?.avatar_url, p.username), p.platform || 'tiktok')}
@@ -2620,7 +2681,7 @@ function postCard(p, compact) {
   }
   // Week view: a small row per post. Everything you can do with it is one
   // click away in the drawer.
-  const label = { published: 'Published', failed: 'Failed', queued: 'Scheduled', publishing: 'Posting', cancelled: 'Cancelled' }[p.status] || p.status;
+  const label = { published: 'Published', failed: 'Failed', queued: 'Scheduled', publishing: 'Posting', inbox: 'In TikTok inbox', cancelled: 'Cancelled' }[p.status] || p.status;
   return `<div class="pc ${p.status}" ${drag} data-open="${p.id}" role="button" tabindex="0"
       title="${esc(`${label}${p.fail_reason ? `: ${p.fail_reason}` : ''}`)}">
     ${thumb(p) || '<span class="noimg"></span>'}
@@ -2686,7 +2747,7 @@ const postGroupKey = p => `${p.folder_id || p.video_key || (p.image_keys || []).
 const siblingsOf = p => { const k = postGroupKey(p), seen = new Set(), out = [];
   for (const q of [...S.posts, ...(S.stats?.posts || [])]) if (postGroupKey(q) === k && !seen.has(q.id)) { seen.add(q.id); out.push(q); }
   return out.sort((a, b) => ORDER.indexOf(a.platform || 'tiktok') - ORDER.indexOf(b.platform || 'tiktok') || String(a.username).localeCompare(String(b.username))); };
-const ST_LABEL = { published: 'Published', failed: 'Failed', queued: 'Scheduled', publishing: 'Posting', cancelled: 'Cancelled' };
+const ST_LABEL = { published: 'Published', failed: 'Failed', queued: 'Scheduled', publishing: 'Posting', inbox: 'In TikTok inbox', cancelled: 'Cancelled' };
 
 const postById = id => S.posts.find(x => x.id === id) || (S.stats?.posts || S.stats?.top)?.find(x => x.id === id)
   || (S.ovStats?.posts || S.ovStats?.top)?.find(x => x.id === id);
@@ -2703,7 +2764,7 @@ function detailView() {
         ${withBadge(avatar(qa?.avatar_url, q.username), ql)}<span class="dsn"><b>${ql === 'facebook' ? '' : '@'}${esc(q.username)}</b><span class="st ${q.status}">${ST_LABEL[q.status] || q.status}</span></span>
         <span class="dsv">${q.stats ? ['views', 'likes', 'comments'].map(k => `<span>${q.stats[k] == null ? '–' : num(q.stats[k])}</span>`).join('') : '<em>no numbers yet</em>'}</span></button>`; }).join('')}</div>`;
   const a = acct(p.account_id), editable = p.status === 'queued', pl = p.platform || 'tiktok';
-  const label = { published: 'Published', failed: 'Failed', queued: 'Scheduled', publishing: 'Posting', cancelled: 'Cancelled' }[p.status] || p.status;
+  const label = { published: 'Published', failed: 'Failed', queued: 'Scheduled', publishing: 'Posting', inbox: 'In TikTok inbox', cancelled: 'Cancelled' }[p.status] || p.status;
   const cover = p.images[p.cover_index] || p.images[0];
   return `<div class="overlay" id="overlay"><aside class="drawer" role="dialog" aria-modal="true" aria-label="Post">
     <header class="dh">${withBadge(avatar(a?.avatar_url, p.username), pl)}
@@ -2715,6 +2776,7 @@ function detailView() {
         <small>${esc(tz().replace(/_/g, ' '))}</small></div>
       ${sibList}
       ${p.fail_reason ? `<div class="dfail">${ui('x', 15)}<span>${esc(p.fail_reason)}</span></div>` : ''}
+      ${p.status === 'inbox' ? `<div class="dinbox">${ui('flame', 15)}<span><b>Waiting in @${esc(p.username)}'s TikTok inbox.</b> Open the TikTok app, tap the notification, ${p.video ? 'paste the caption, ' : ''}and post it. It shows as published here once it is live.</span></div>` : ''}
       ${p.stats ? `<div class="dstats">${STAT_KEYS.filter(k => p.stats[k] != null).map(k => `<div><b>${num(p.stats[k])}</b><span>${METRIC[k]}</span></div>`).join('')}</div>` : ''}
       ${p.video ? `<div class="dmedia"><video class="big" src="${esc(p.video)}" poster="${esc(p.video)}.jpg" controls preload="none" playsinline></video></div>`
         : cover ? `<div class="dmedia"><div class="dslide"><img class="big" id="dbig" src="${esc(cover)}" alt="Photo ${(p.images.indexOf(cover)) + 1}" data-i="${p.images.indexOf(cover)}">
@@ -2732,6 +2794,7 @@ function detailView() {
       ${editable ? `<button class="btn" id="savecap">Save caption</button><button class="btn sec" data-edit="${p.id}">Open in editor</button>
         <button class="btn ghost danger" data-cancel="${p.id}">Cancel post</button>` : ''}
       ${p.status === 'failed' ? `<button class="btn" data-retry="${p.id}">Retry</button><button class="btn sec" data-edit="${p.id}">Edit</button>` : ''}
+      ${p.status === 'inbox' || (p.status === 'publishing' && p.settings?.inbox) ? copyBtn(p.caption, 'Copy caption') : ''}
       ${p.status === 'published' || p.status === 'cancelled' ? `<button class="btn sec" data-again="${p.id}">Post again</button>` : ''}
       ${p.post_url ? `<a class="btn ${p.status === 'published' ? '' : 'sec'}" href="${esc(p.post_url)}" target="_blank" rel="noopener">View live post</a>` : ''}
     </footer></aside></div>`;
@@ -2783,7 +2846,7 @@ async function edit(id, again = false) {
   S.yt = ytFrom(p.platform === 'youtube' ? s : null);
   S.targets = [];
   toggleTarget(p.account_id, true, false);
-  if (S.tt[p.account_id]) S.tt[p.account_id].comment = !s.disable_comment;
+  if (S.tt[p.account_id]) Object.assign(S.tt[p.account_id], { comment: !s.disable_comment, inbox: !!s.inbox });
   location.hash = '#compose';
   render();
   if (again && !p.video_key) {
@@ -2834,10 +2897,11 @@ function accountCard(x) {
 function acctRow(x, brandId) {
   const pl = platformOf(x), others = S.me.brands.filter(b => b.id !== brandId);
   return `<div class="brow2 ${x.needs_reconnect ? 'bad' : ''}">${withBadge(avatar(x.avatar_url, x.username || x.display_name), pl)}
-    <div class="aname"><b>${handle(x)}</b><span>${x.needs_reconnect ? '<em class="st bad">Reconnect needed</em>' : `${PLATFORM[pl]}${x.display_name && x.display_name !== x.username ? ` · ${esc(x.display_name)}` : ''}`}</span></div>
+    <div class="aname"><b>${handle(x)}</b><span>${x.needs_reconnect ? '<em class="st bad">Reconnect needed</em>' : `${PLATFORM[pl]}${x.display_name && x.display_name !== x.username ? ` · ${esc(x.display_name)}` : ''}`}${x.inbox_mode ? ' <em class="inbchip" title="Posts arrive in the TikTok app as drafts you post yourself">Inbox mode</em>' : ''}</span></div>
     ${x.needs_reconnect && connectHref(pl) ? `<a class="btn sm" href="${connectHref(pl)}">Reconnect</a>` : ''}
     <label class="amenu" title="Manage ${esc(x.username || '')}">${ui('more', 16)}<select data-amenu="${x.id}" aria-label="Manage ${esc(x.username || 'account')}"><option value="" selected disabled hidden></option>
       ${others.length ? `<optgroup label="${brandId ? 'Move to' : 'Add to brand'}">${others.map(b => `<option value="b:${b.id}">${esc(b.name)}</option>`).join('')}</optgroup>` : ''}
+      ${pl === 'tiktok' ? `<option value="inbox">${x.inbox_mode ? 'Post directly again' : 'Send posts to my TikTok inbox…'}</option>` : ''}
       ${connectHref(pl) ? '<option value="re">Reconnect</option>' : ''}${brandId ? '<option value="out">Remove from brand</option>' : ''}<option value="disc">Disconnect…</option></select></label></div>`;
 }
 
@@ -2984,6 +3048,20 @@ async function switchTo(id) {
 }
 const send = (path, method, body) => api(path, { method, headers: { 'Content-Type': 'application/json' },
   body: body === undefined ? undefined : JSON.stringify(body) });
+// Inbox mode: TikTok posts arrive in the app as drafts the person posts.
+const INBOX_STEPS = [[true, 'At the scheduled time the post lands in your TikTok app as a draft. Open it from your notifications.'],
+  [true, 'Photo posts keep their caption. For a video, Publisher shows a <b>Copy caption</b> button: paste it in TikTok.'],
+  [true, 'Add a sound if you like, then press <b>Post</b>. Publisher picks up the views once it is live.'],
+  [false, 'TikTok allows <b>5 waiting drafts</b> per account in 24 hours. Post them soon to free the slots.']];
+async function setInboxMode(id) {
+  const a = acct(id), on = !a.inbox_mode;
+  if (on && !await ask({ title: `Send @${esc(a.username)}'s posts to your TikTok inbox?`, icon: ui('flame', 22), ok: 'Turn on inbox mode',
+    body: 'Best for new accounts: the post goes out through the TikTok app, by you, like a normal post. New posts for this account use it; you can switch it per post.',
+    list: INBOX_STEPS })) return;
+  await brandAction(() => send(`/accounts/${id}`, 'PATCH', { inbox_mode: on }));
+  toast(on ? `Inbox mode on for @${a.username}` : `@${a.username} posts directly again`);
+}
+
 async function brandAction(fn) {
   try { await fn(); } catch (e) { S.flash = { kind: 'err', text: e.message }; }
   await refreshMe();
@@ -3242,6 +3320,7 @@ function bind() {
   on('[data-delbrand]', 'click', e => deleteBrand(e.currentTarget.dataset.delbrand));
   on('[data-pv]', 'change', e => { S.tt[e.target.dataset.pv].privacy = e.target.value; render(); });
   on('[data-cm]', 'change', e => { S.tt[e.target.dataset.cm].comment = e.target.checked; render(); });
+  on('[data-inb]', 'change', e => { S.tt[e.target.dataset.inb].inbox = e.target.checked; render(); });
   on('#bulkpriv', 'change', e => e.target.value && bulkPrivacy(e.target.value));
   on('[data-k]', 'change', e => setOpt(e.target.dataset.k, e.target.checked));
   on('#spread', 'change', e => { S.set.spread = e.target.checked; render(); });
@@ -3345,6 +3424,7 @@ function bind() {
   on('[data-amenu]', 'change', e => { const id = e.target.dataset.amenu, v = e.target.value; e.target.value = '';
     if (v === 're') { const h = connectHref(platformOf(acct(id))); if (h) location.href = h; }
     else if (v === 'disc') disconnectAcct(id);
+    else if (v === 'inbox') setInboxMode(id);
     else if (v === 'out') brandAction(() => send(`/accounts/${id}`, 'PATCH', { brand_id: null }));
     else if (v.startsWith('b:')) brandAction(() => send(`/accounts/${id}`, 'PATCH', { brand_id: v.slice(2) })); });
   on('[data-settab]', 'click', e => { S.setTab = e.currentTarget.dataset.settab; render(); });

@@ -5,7 +5,7 @@ import { ytFor } from './youtube.js';
 import { startEmail, verifyEmail, callerFor, need, myWorkspaces, switchWorkspace, addWorkspace, updateWorkspace,
   logoutEverywhere, transferOwnership, listMembers, invite, cancelInvite, acceptInvite, updateMember, removeMember } from './users.js';
 import { metaFor, MetaError } from './meta.js';
-import { listAccounts, creatorInfoFor, disconnect, refreshInstagramTokens } from './accounts.js';
+import { listAccounts, creatorInfoFor, disconnect, refreshInstagramTokens, setInboxMode } from './accounts.js';
 import * as L from './limits.js';
 import { uploadMedia, serveMedia, copyMedia, videoTicket, uploadVideo, uploadCors, putPoster } from './media.js';
 import { listLibrary, addToLibrary, moveInLibrary, removeFromLibrary } from './library.js';
@@ -108,8 +108,11 @@ export const ROUTES = [
 
   ['GET', '/v1/accounts', async (req, env, { who }) => json({ accounts: await listAccounts(env, who) }), 'member'],
   ['DELETE', '/v1/accounts/:id', async (req, env, { who, params }) => { await disconnect(env, who, params.id); return json({ ok: true }); }, 'admin'],
-  ['PATCH', '/v1/accounts/:id', async (req, env, { who, params }) =>
-    json(await assign(env, who.ws, [params.id], (await body(req)).brand_id ?? null)), 'admin'],
+  ['PATCH', '/v1/accounts/:id', async (req, env, { who, params }) => {
+    const b = await body(req);
+    if (b && 'inbox_mode' in b) return json(await setInboxMode(env, who, params.id, !!b.inbox_mode));
+    return json(await assign(env, who.ws, [params.id], b.brand_id ?? null));
+  }, 'admin'],
   ['GET', '/v1/accounts/:id/creator-info', async (req, env, { who, params, tk }) => json(await creatorInfoFor(env, tk, who, params.id)), 'member'],
   ['GET', '/v1/brands', async (req, env, { who }) => json({ brands: await listBrands(env, who) }), 'member'],
   ['POST', '/v1/brands', async (req, env, { who }) => json(await createBrand(env, who.ws, await body(req))), 'admin'],

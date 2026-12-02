@@ -2,6 +2,8 @@ const OAUTH_TOKEN_URL = 'https://open.tiktokapis.com/v2/oauth/token/';
 const CREATOR_INFO_URL = 'https://open.tiktokapis.com/v2/post/publish/creator_info/query/';
 const CONTENT_INIT_URL = 'https://open.tiktokapis.com/v2/post/publish/content/init/';
 const VIDEO_INIT_URL = 'https://open.tiktokapis.com/v2/post/publish/video/init/';
+// Inbox mode: the post lands in the TikTok app as a draft the person posts themselves.
+const INBOX_VIDEO_INIT_URL = 'https://open.tiktokapis.com/v2/post/publish/inbox/video/init/';
 const STATUS_URL = 'https://open.tiktokapis.com/v2/post/publish/status/fetch/';
 // Numbers: user.info.stats for the account, video.list for its posts.
 const USER_STATS_URL = 'https://open.tiktokapis.com/v2/user/info/?fields=follower_count,likes_count,video_count,avatar_url';
@@ -88,6 +90,7 @@ export function tiktok({ clientKey, clientSecret, fetch }) {
     creatorInfo: accessToken => v2(CREATOR_INFO_URL, accessToken, undefined, 'creator info'),
     initPhoto: (accessToken, body) => v2(CONTENT_INIT_URL, accessToken, body, 'content init'),
     initVideo: (accessToken, body) => v2(VIDEO_INIT_URL, accessToken, body, 'video init'),
+    initInboxVideo: (accessToken, body) => v2(INBOX_VIDEO_INIT_URL, accessToken, body, 'inbox video init'),
     status: (accessToken, publishId) => v2(STATUS_URL, accessToken, { publish_id: publishId }, 'status fetch'),
     userStats: accessToken => v2(USER_STATS_URL, accessToken, undefined, 'tiktok account stats', 'GET').then(d => d.user || {}),
     // Up to 20 posts per call.
@@ -119,6 +122,19 @@ export function buildPhotoBody({ title, caption, imageUrls, coverIndex, settings
     source_info: { source: 'PULL_FROM_URL', photo_images: imageUrls, photo_cover_index: coverIndex },
   };
 }
+
+// Inbox drafts: TikTok keeps a photo post's title and description in the
+// draft; a video draft takes no text, so its caption is copied from Publisher.
+export function buildInboxPhotoBody({ title, caption, imageUrls, coverIndex }) {
+  return {
+    media_type: 'PHOTO',
+    post_mode: 'MEDIA_UPLOAD',
+    post_info: { title, description: caption },
+    source_info: { source: 'PULL_FROM_URL', photo_images: imageUrls, photo_cover_index: coverIndex },
+  };
+}
+
+export const buildInboxVideoBody = ({ videoUrl }) => ({ source_info: { source: 'PULL_FROM_URL', video_url: videoUrl } });
 
 // A video has one text field, title, which is its caption (2,200 characters).
 export function buildVideoBody({ title, caption, videoUrl, settings }) {

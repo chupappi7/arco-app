@@ -92,7 +92,7 @@ export async function listFolders(env, w, { brand = 'all', status = 'all', id = 
     const mine = items.filter(i => i.folder_id === f.id).map(i => ({ key: i.key, url: viewUrl(env, i.key),
       kind: i.content_type.startsWith('video/') ? 'video' : 'photo', name: i.name, duration_ms: i.duration_ms }));
     const ps = posts.filter(p => p.folder_id === f.id), has = s => ps.some(p => p.status === s);
-    const status = has('published') ? 'posted' : has('queued') || has('publishing') ? 'scheduled' : has('draft') ? 'awaiting_approval' : 'unused';
+    const status = has('published') || has('inbox') ? 'posted' : has('queued') || has('publishing') ? 'scheduled' : has('draft') ? 'awaiting_approval' : 'unused';
     const next = ps.map(p => p.next_at).filter(Boolean), last = ps.map(p => p.last_at).filter(Boolean);
     return { id: f.id, name: f.name, brand_id: f.brand_id, brand: f.brand_name || null, note: f.note, tags: parseTags(f.tags),
       kind: mine.some(i => i.kind === 'video') ? 'video' : mine.length ? 'photos' : 'empty',

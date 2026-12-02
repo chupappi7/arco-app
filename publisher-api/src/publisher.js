@@ -4,10 +4,10 @@ import { ytFor } from './youtube.js';
 import { defaultYouTubeTitle } from './posts.js';
 import { YT_SHORTS_MAX_MS } from './limits.js';
 import { metaFor } from './meta.js';
-import { buildPhotoBody, buildVideoBody } from './tiktok.js';
+import { buildPhotoBody, buildVideoBody, buildInboxPhotoBody, buildInboxVideoBody } from './tiktok.js';
 import { mediaUrl } from './media.js';
 import { RETRY_DELAYS, PER_ACCOUNT_PER_TICK, KEEP_AFTER_DONE, PUBLISH_TIMEOUT,
-  TICK_FETCH_BUDGET, POLL_RESERVE } from './limits.js';
+  TICK_FETCH_BUDGET, POLL_RESERVE, INBOX_CHECK_EVERY, INBOX_WATCH } from './limits.js';
 
 const STUCK_AFTER = 600;
 // publish_id = '' marks a content/init call in flight: TikTok may have
@@ -308,6 +308,7 @@ async function start(env, tk, post, token, t) {
       }
     }
   }
+  if (settings.inbox) return startInbox(env, tk, post, token, t);
   try {
     const access = await token(post.account_id);
     const info = await tk.creatorInfo(access);
@@ -362,6 +363,58 @@ async function start(env, tk, post, token, t) {
   }
 }
 
+// ---- TikTok inbox mode ------------------------------------------------
+//
+// The post goes to the person's TikTok app as a draft. Once TikTok has it
+// (SEND_TO_USER_INBOX) the post becomes 'inbox'; it turns 'published' when
+// they post it in the app and TikTok reports PUBLISH_COMPLETE.
+const TOO_MANY_DRAFTS = 'TikTok allows 5 inbox drafts waiting per account in 24 hours. Post or delete the waiting drafts in the TikTok app, then retry.';
+
+async function startInbox(env, tk, post, token, t) {
+  try {
+    const access = await token(post.account_id);
+    await env.DB.prepare('UPDATE posts SET publish_id = ?, updated_at = ? WHERE id = ?').bind(IN_FLIGHT, t, post.id).run();
+    const { publish_id } = post.video_key
+      ? await tk.initInboxVideo(access, buildInboxVideoBody({ videoUrl: mediaUrl(env, post.video_key) }))
+      : await tk.initPhoto(access, buildInboxPhotoBody({ title: post.title, caption: post.caption, coverIndex: post.cover_index,
+        imageUrls: JSON.parse(post.image_keys).map(k => mediaUrl(env, k)) }));
+    await env.DB.prepare('UPDATE posts SET publish_id = ?, fail_reason = NULL, updated_at = ? WHERE id = ?')
+      .bind(publish_id, t, post.id).run();
+    return 'started';
+  } catch (err) {
+    if (err.code === 'spam_risk_too_many_pending_share') {
+      await finish(env, post.id, t, { status: 'failed', publish_id: null, fail_reason: TOO_MANY_DRAFTS });
+      return 'failed';
+    }
+    if (err.code === 'app_version_check_failed') {
+      await finish(env, post.id, t, { status: 'failed', publish_id: null,
+        fail_reason: 'Update the TikTok app on your phone (version 31.8 or later is needed for photo drafts), then retry.' });
+      return 'failed';
+    }
+    if (err.code === 'needs_reconnect') { await forgetAccessToken(env, post.account_id); await fail(env, post.id, t, 'Reconnect this account'); return 'failed'; }
+    return requeueOrFail(env, post, t, err);
+  }
+}
+
+// A draft in the inbox: has the person posted it yet?
+async function pollInbox(env, tk, post, token, t) {
+  let s;
+  try { s = await tk.status(await token(post.account_id), post.publish_id); }
+  catch { s = null; }
+  if (s?.status === 'PUBLISH_COMPLETE') {
+    const ids = s.publicaly_available_post_id || [];
+    await finish(env, post.id, t, { status: 'published', public_post_id: ids[0] ? String(ids[0]) : null });
+    return 'published';
+  }
+  if (s?.status === 'FAILED') {
+    await finish(env, post.id, t, { status: 'failed', publish_id: null,
+      fail_reason: `TikTok dropped the draft: ${s.fail_reason || 'no reason given'}` });
+    return 'failed';
+  }
+  await env.DB.prepare(`UPDATE posts SET next_attempt_at = ? WHERE id = ?`).bind(t + INBOX_CHECK_EVERY, post.id).run();
+  return 'pending';
+}
+
 async function poll(env, tk, post, token, t) {
   if (post.publish_id.startsWith(IG_WAIT) || post.publish_id.startsWith(IG_PUBLISHING)) {
     let access;
@@ -371,6 +424,11 @@ async function poll(env, tk, post, token, t) {
   }
   try {
     const s = await tk.status(await token(post.account_id), post.publish_id);
+    if (s.status === 'SEND_TO_USER_INBOX') {
+      await env.DB.prepare(`UPDATE posts SET status = 'inbox', fail_reason = NULL, next_attempt_at = ?, updated_at = ? WHERE id = ?`)
+        .bind(t + INBOX_CHECK_EVERY, t, post.id).run();
+      return 'inbox';
+    }
     if (s.status === 'PUBLISH_COMPLETE') {
       const ids = s.publicaly_available_post_id || [];
       await finish(env, post.id, t, { status: 'published', public_post_id: ids[0] ? String(ids[0]) : null });
@@ -451,6 +509,16 @@ export async function tick(env, tk, t = now()) {
     budget -= cost;
     counts.calls += cost;
     const r = await poll(env, tk, p, token, t);
+    if (r === 'published') counts.published++;
+    else if (r === 'failed') counts.failed++;
+  }
+
+  // Inbox drafts: a few status checks a tick, oldest check first, for two weeks.
+  const { results: drafts } = await env.DB.prepare(`SELECT * FROM posts WHERE status = 'inbox' AND next_attempt_at <= ?
+      AND scheduled_at > ? ORDER BY next_attempt_at LIMIT ?`).bind(t, t - INBOX_WATCH, Math.max(0, Math.min(5, budget))).all();
+  for (const p of drafts) {
+    counts.calls += 1;
+    const r = await pollInbox(env, tk, p, token, t);
     if (r === 'published') counts.published++;
     else if (r === 'failed') counts.failed++;
   }

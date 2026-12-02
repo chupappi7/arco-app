@@ -67,6 +67,7 @@ const posts = [
   mk('p8', 'a1', 'published', -20, 'Same clip, second account', { stats: { views: 0, likes: 0, comments: 0 }, stats_at: Math.floor(Date.now() / 1000) - 3600 }),
   mk('p8', 'a3', 'queued', 30, 'Tomorrow: new colorway'),
   mk('p9', 'a1', 'queued', 52, 'Study timer setup'),
+  mk('ib1', 'a1', 'inbox', -2, 'POV: you finally lock in for 3 hours #focus #studytok', { settings: { privacy_level: 'PUBLIC_TO_EVERYONE', inbox: true } }),
   // One post to three accounts at the same minute: the week shows it as one card.
   ...['a1', 'a2', 'a6'].map((a, i) => mk(`g${i}`, a, 'queued', 3, 'Focus mode, explained', { folder_id: 'fld2', scheduled_at: Math.floor(H(3) / 60) * 60 })),
   mk('d1', 'a2', 'draft', -20, 'Draft: weekend vibes'),
@@ -109,6 +110,10 @@ http.createServer(async (q, r) => {
     else { x.status = 'published'; x.post_url = 'https://example.com/p'; } }
   // Cookie noexp=1: someone who is not a site admin (no Experiments).
   if (p === '/api/v1/me' && cookie.includes('noexp=1')) return j({ ...me, site_admin: false, experiments: false });
+  { const m = p.match(/^\/api\/v1\/accounts\/([^/]+)$/);
+    if (m && q.method === 'PATCH') { const o = await body(q), x = acc(m[1]);
+      if ('inbox_mode' in o) { x.inbox_mode = !!o.inbox_mode; return j({ id: x.id, inbox_mode: x.inbox_mode }); }
+      x.brand_id = o.brand_id ?? null; return j({ ok: true }); } }
   if (p === '/api/v1/me') return j(empty ? { ...me, accounts: [], brands: [], workspace: { ...me.workspace, slots: null } }
     : cookie.includes('noslots=1') ? { ...me, workspace: { ...me.workspace, slots: null } }
     : cookie.includes('oldkey=1') ? { ...me, api_key_set: true, api_key_copyable: false, api_key_hint: null, api_key_used_at: now() - 2460 } : me);

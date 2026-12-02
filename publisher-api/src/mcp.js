@@ -138,9 +138,9 @@ const TOOLS = [
   },
   {
     name: 'list_posts',
-    description: 'Posts in a time window (default: the last 7 days and the next 21), with status (awaiting_approval, queued, publishing, published, failed), caption, folder, batch and numbers.',
+    description: 'Posts in a time window (default: the last 7 days and the next 21), with status (awaiting_approval, queued, publishing, inbox = sent to the TikTok app as a draft for the person to post, published, failed), caption, folder, batch and numbers.',
     inputSchema: { type: 'object', properties: { brand: brandArg, from: str('From'), to: str('To'),
-      status: str('Only this status', { enum: ['all', 'draft', 'queued', 'publishing', 'published', 'failed'] }) } },
+      status: str('Only this status', { enum: ['all', 'draft', 'queued', 'publishing', 'inbox', 'published', 'failed'] }) } },
     annotations: { readOnlyHint: true },
     run: (c, a) => findPosts(c.env, c.who, a),
   },
