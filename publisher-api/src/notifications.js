@@ -27,14 +27,14 @@ const localDay = (t, tz) => { try { return new Intl.DateTimeFormat('en-CA', { ti
 
 // Everything the rules can see, per workspace, in a few queries.
 async function facts(env, t) {
-  const { results: posts } = await env.DB.prepare(`SELECT p.id, p.workspace_id, p.account_id, p.status, p.scheduled_at, p.stats, p.stats_at, p.post_url,
+  const { results: posts } = await env.DB.prepare(`SELECT p.id, p.workspace_id, p.account_id, p.status, p.scheduled_at, p.stats, p.stats_at, p.post_url, p.source,
       a.brand_id, a.platform, a.username, a.display_name, a.connected_at
       FROM posts p JOIN accounts a ON a.id = p.account_id
       WHERE p.scheduled_at > ? AND p.status IN ('published', 'failed', 'queued', 'draft')`).bind(t - 30 * DAY).all();
   const { results: accounts } = await env.DB.prepare(`SELECT id, workspace_id, brand_id, platform, username, display_name, followers, needs_reconnect, connected_at FROM accounts`).all();
   const { results: hist } = await env.DB.prepare(`SELECT account_id, MIN(followers) AS low FROM follower_history WHERE day >= ? GROUP BY account_id`).bind(dayOf(t - 8 * DAY)).all();
   const { results: comps } = await env.DB.prepare(`SELECT id, workspace_id, brand_id, title, handle, recent FROM competitors WHERE recent IS NOT NULL`).all().catch(() => ({ results: [] }));
-  const { results: firsts } = await env.DB.prepare(`SELECT account_id, MIN(scheduled_at) AS first, COUNT(*) AS n FROM posts WHERE status = 'published' GROUP BY account_id`).all();
+  const { results: firsts } = await env.DB.prepare(`SELECT account_id, MIN(scheduled_at) AS first, COUNT(*) AS n FROM posts WHERE status = 'published' AND COALESCE(source, '') != 'import' GROUP BY account_id`).all();
   const { results: wss } = await env.DB.prepare('SELECT id, timezone FROM workspaces').all();
   for (const p of posts) p.s = p.stats ? JSON.parse(p.stats) : null;
   return { tz: new Map(wss.map(w => [w.id, w.timezone])), posts, accounts, low: new Map(hist.map(h => [h.account_id, h.low])), comps, first: new Map(firsts.map(f => [f.account_id, f.first])),
@@ -75,7 +75,7 @@ export function rules(f, t) {
   }
   // Warm-up: a new account getting shown to people, or one that isn't.
   for (const a of f.accounts) {
-    const mine = pub.filter(p => p.account_id === a.id).map(p => ({ scheduled_at: p.scheduled_at, views: p.s?.views, stats_at: p.stats_at }));
+    const mine = pub.filter(p => p.account_id === a.id && p.source !== 'import').map(p => ({ scheduled_at: p.scheduled_at, views: p.s?.views, stats_at: p.stats_at }));
     const w = warmup({ connected_at: a.connected_at, published: f.published?.get(a.id) || 0, posts: mine }, t);
     if (w.stage === 'ready' && a.connected_at > t - 60 * DAY) add(a, { key: `warmup:${a.id}:ready`, kind: 'warmup', tone: 'win',
       title: `${at(a)} is warmed up`, body: `Last 5 posts: ${big(w.median)} views each, on the median.` });

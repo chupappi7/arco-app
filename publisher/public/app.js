@@ -104,7 +104,7 @@ async function boot() {
 // first tap on each shows real data instead of a placeholder.
 function prefetch() {
   if (!S.me || S.me.needs_email) return;
-  const b = curBrand(), days = S.statsDays ?? 30, plat = S.statsPlat || 'all', ac = statsAcct(plat), key = `${days}|${plat}|${b}|${ac}`;
+  const b = curBrand(), days = S.statsDays ?? 30, plat = S.statsPlat || 'all', ac = statsAcct(plat), key = `${days}|${plat}|${b}|${ac}|${S.statsSrc || 'all'}`;
   if (!statsCache.has(key)) api(statsQuery(days, plat, ac)).then(st => statsCache.set(key, st)).catch(() => {});
   if (!S.lib || !S.folders) Promise.all([api('/library'), api('/folders')]).then(([l, f]) => { S.lib = S.lib || l; S.folders = S.folders || f.folders; }).catch(() => {});
   if (!S.drafts) api('/drafts').then(d => { S.drafts = S.drafts || d.drafts; }).catch(() => {});
@@ -749,17 +749,17 @@ function competitorsView(st) {
 // The chosen account, if it still belongs to the chosen brand and platform.
 const statsAcct = (plat = S.statsPlat || 'all') => { const a = sideAcct() && acct(sideAcct());
   return a && (plat === 'all' || platformOf(a) === plat) ? a.id : ''; };
-const statsQuery = (days, plat, ac) => `/stats?days=${days}&platform=${plat}&brand=${encodeURIComponent(curBrand())}${ac ? `&account=${encodeURIComponent(ac)}` : ''}`;
+const statsQuery = (days, plat, ac) => `/stats?days=${days}&platform=${plat}&brand=${encodeURIComponent(curBrand())}${ac ? `&account=${encodeURIComponent(ac)}` : ''}${S.statsSrc === 'publisher' ? '&source=publisher' : ''}`;
 async function loadStats(days = S.statsDays ?? 30, plat = S.statsPlat || 'all') {
   const sa = sideAcct() && acct(sideAcct());
   if (sa && plat !== 'all' && platformOf(sa) !== plat) plat = platformOf(sa);
   S.statsDays = days; S.statsPlat = plat; S.statsAcct = statsAcct(plat);
-  const ac = S.statsAcct, key = `${days}|${plat}|${curBrand()}|${ac}`;
+  const ac = S.statsAcct, key = `${days}|${plat}|${curBrand()}|${ac}|${S.statsSrc || 'all'}`;
   S.stats = statsCache.get(key) || null;
   if (S.view === 'analytics') render();
   let st;
   try { st = await api(statsQuery(days, plat, ac)); statsCache.set(key, st); } catch (e) { st = statsCache.get(key) || { err: e.message }; }
-  if (key !== `${S.statsDays}|${S.statsPlat}|${curBrand()}|${S.statsAcct}`) return;
+  if (key !== `${S.statsDays}|${S.statsPlat}|${curBrand()}|${S.statsAcct}|${S.statsSrc || 'all'}`) return;
   S.stats = st;
   if (S.view === 'analytics') render();
 }
@@ -941,6 +941,8 @@ function analyticsView() {
   const filters = `<div class="afilters">
     <div class="pchips" role="group" aria-label="Platform">${[['all', 'All platforms'], ...plats.map(pl => [pl, PLATFORM[pl]])].map(([k, l]) =>
       `<button class="pchip ${plat === k ? 'on' : ''}" data-aplat="${k}" aria-pressed="${plat === k}">${k === 'all' ? '' : appIcon(k, 18)}${l}</button>`).join('')}</div>
+    ${st?.has_imports || S.statsSrc === 'publisher' ? `<div class="seg" role="group" aria-label="Which posts">${[['all', 'All posts', 'Every post on the accounts, including ones made in the TikTok app or TikTok Studio'], ['publisher', 'Posted with Publisher', 'Only posts Publisher sent']].map(([k, l, tip]) =>
+      `<button data-asrc="${k}" class="${(S.statsSrc || 'all') === k ? 'on' : ''}" aria-pressed="${(S.statsSrc || 'all') === k}" title="${tip}">${l}</button>`).join('')}</div>` : ''}
     ${periodSeg(days)}</div>`;
   if (!st) return `${filters}${skKpis(5)}<section class="panel atrend"><div class="chart">${sk('100%', 160)}</div></section><div class="an2"><section class="panel aposts"><header><h2>Posts</h2></header><div class="oscroll">${skRows(6)}</div></section><div class="aside"><section class="panel ocard"><header><h2>Followers</h2></header><div class="oscroll">${skRows(3)}</div></section></div></div>`;
   if (st.err) return `${filters}<div class="panel empty"><b>Couldn't load the numbers.</b>${esc(st.err)}</div>`;
@@ -985,8 +987,8 @@ function analyticsView() {
   for (const k in usual) { const v = usual[k].sort((a, b) => a - b); usual[k] = v.length >= 4 ? v[Math.floor(v.length / 2)] : null; }
   const lift = p => { const u = usual[p.account_id], v = p.stats?.views; return u && v >= 2 * u ? v / u : null; };
   const row = p => `<div class="rpost" data-open="${p.id}" role="button" tabindex="0">${thumb(p, 'class="thumb" alt=""') || '<span class="noimg"></span>'}
-      <div class="wh"><b>${icon(p.platform || 'tiktok', 14)}${who(p)}${lift(p) ? `<span class="win" title="${lift(p).toFixed(1)}× this account's usual views">${lift(p) >= 10 ? Math.round(lift(p)) : lift(p).toFixed(1)}× usual</span>` : ''}</b><span>${postedAt(p.scheduled_at)}</span>${Object.keys(p.tags || {}).length ? `<span class="ftags">${Object.entries(p.tags).map(([k, v]) => `<i title="${esc(k)}">${esc(v)}</i>`).join('')}</span>` : ''}</div>
-      ${p.status === 'published' && can('member') ? `<button type="button" class="again" data-again="${p.id}" title="Post again">${ui('repeat', 15)}</button>` : ''}
+      <div class="wh"><b>${icon(p.platform || 'tiktok', 14)}${who(p)}${lift(p) ? `<span class="win" title="${lift(p).toFixed(1)}× this account's usual views">${lift(p) >= 10 ? Math.round(lift(p)) : lift(p).toFixed(1)}× usual</span>` : ''}</b><span>${postedAt(p.scheduled_at)}</span>${p.source === 'import' ? '<span class="ftags"><i title="Posted in the TikTok app or TikTok Studio">outside Publisher</i></span>' : ''}${Object.keys(p.tags || {}).length ? `<span class="ftags">${Object.entries(p.tags).map(([k, v]) => `<i title="${esc(k)}">${esc(v)}</i>`).join('')}</span>` : ''}</div>
+      ${p.status === 'published' && p.source !== 'import' && can('member') ? `<button type="button" class="again" data-again="${p.id}" title="Post again">${ui('repeat', 15)}</button>` : ''}
       <span class="scols">${['views', 'likes', 'comments', 'shares'].map(k => `<span>${p.stats?.[k] == null ? '–' : num(p.stats[k])}</span>`).join('')}</span></div>`;
   const sort = S.statsSort || 'new';
   const SORTS = [['new', 'Newest'], ['views', 'Most views'], ['eng', 'Engagement']];
@@ -2785,6 +2787,8 @@ function detailView() {
           <button type="button" class="dnav next" data-step="1" aria-label="Next photo">${ui('next', 18)}</button>
           <span class="dcount" id="dcount">${p.images.indexOf(cover) + 1} / ${p.images.length}</span>` : ''}</div>
         ${p.images.length > 1 ? `<div class="dthumbs">${p.images.map((u, n) => `<button type="button" data-slide="${n}" aria-label="Photo ${n + 1}" class="${u === cover ? 'on' : ''}"><img src="${esc(u)}" alt=""></button>`).join('')}</div>` : ''}</div>`
+        : p.source === 'import' ? `${p.stats?.cover ? `<div class="dmedia"><div class="dslide"><img class="big" src="${esc(p.stats.cover)}" alt="Cover"></div></div>` : ''}
+          <p class="note">Posted outside Publisher, in the TikTok app or TikTok Studio. Publisher only reads its numbers.</p>`
         : `<p class="note">${['published', 'failed', 'cancelled'].includes(p.status) ? 'The photos were deleted 7 days after the post finished.' : 'No photos.'}</p>`}
       ${p.title ? `<p class="dtitle">${esc(p.title)}</p>` : ''}
       <label class="f" for="dcap">Caption</label>
@@ -2796,7 +2800,7 @@ function detailView() {
         <button class="btn ghost danger" data-cancel="${p.id}">Cancel post</button>` : ''}
       ${p.status === 'failed' ? `<button class="btn" data-retry="${p.id}">Retry</button><button class="btn sec" data-edit="${p.id}">Edit</button>` : ''}
       ${p.status === 'inbox' || (p.status === 'publishing' && p.settings?.inbox) ? copyBtn(p.caption, 'Copy caption') : ''}
-      ${p.status === 'published' || p.status === 'cancelled' ? `<button class="btn sec" data-again="${p.id}">Post again</button>` : ''}
+      ${(p.status === 'published' || p.status === 'cancelled') && p.source !== 'import' ? `<button class="btn sec" data-again="${p.id}">Post again</button>` : ''}
       ${p.post_url ? `<a class="btn ${p.status === 'published' ? '' : 'sec'}" href="${esc(p.post_url)}" target="_blank" rel="noopener">View live post</a>` : ''}
     </footer></aside></div>`;
 }
@@ -3355,6 +3359,7 @@ function bind() {
   on('[data-uncomp]', 'click', async e => { try { await send(`/competitors/${e.currentTarget.dataset.uncomp}`, 'DELETE'); S.compOpen = null; } catch (x) { toast(x.message, 'err'); } loadCompetitors(); });
   on('[data-atrend]', 'click', e => { S.statsTrend = e.currentTarget.dataset.atrend; render(); });
   on('[data-asort]', 'click', e => { S.statsSort = e.currentTarget.dataset.asort; render(); });
+  on('[data-asrc]', 'click', e => { S.statsSrc = e.currentTarget.dataset.asrc; loadStats(); });
   on('[data-aplat]', 'click', e => { const pl = e.currentTarget.dataset.aplat, sa = sideAcct() && acct(sideAcct());
     if (sa && pl !== 'all' && platformOf(sa) !== pl) { S.acct = ''; S.fAcct = 'all'; }
     loadStats(undefined, pl); });

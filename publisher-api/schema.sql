@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   followers INTEGER,                       -- last follower count read from the platform
   stats_at INTEGER,                        -- when it was read
   insights_denied_at INTEGER,              -- the account's token cannot read insights (views, reach)
-  inbox_mode INTEGER NOT NULL DEFAULT 0    -- TikTok: 1 sends new posts to the app as drafts the person posts
+  inbox_mode INTEGER NOT NULL DEFAULT 0,   -- TikTok: 1 sends new posts to the app as drafts the person posts
+  imported_at INTEGER                      -- TikTok: when posts made outside Publisher were last read in
 );
 CREATE INDEX IF NOT EXISTS accounts_ws ON accounts(workspace_id);
 CREATE INDEX IF NOT EXISTS accounts_meta_user ON accounts(meta_user_id);
@@ -163,7 +164,7 @@ CREATE TABLE IF NOT EXISTS posts (
   created_by TEXT,                         -- user who made it (told if it fails)
   folder_id TEXT,                          -- the library folder it was made from
   batch_id TEXT,                           -- the AI scheduling run that made it (undone as one)
-  source TEXT,                             -- 'ai' when an agent made it through MCP
+  source TEXT,                             -- 'ai' when an agent made it through MCP; 'import' when posted outside Publisher
   notified INTEGER NOT NULL DEFAULT 0,     -- 1 once a failure has been emailed
   fail_reason TEXT,
   stats TEXT,                              -- JSON: likes, comments, shares, views, reach, saves
@@ -195,6 +196,7 @@ CREATE TABLE IF NOT EXISTS follower_history (
 );
 CREATE INDEX IF NOT EXISTS posts_ws ON posts(workspace_id, scheduled_at);
 CREATE INDEX IF NOT EXISTS posts_video ON posts(video_key);
+CREATE INDEX IF NOT EXISTS posts_account ON posts(account_id, public_post_id);
 -- The cleanup looks a video up by key and status; see migrations/018.
 CREATE INDEX IF NOT EXISTS posts_video_status ON posts(video_key, workspace_id, status);
 CREATE INDEX IF NOT EXISTS posts_drafts ON posts(workspace_id, status, updated_at);

@@ -2,7 +2,7 @@ import { env as baseEnv } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { resetDb, fakeTk } from './helpers.js';
 import { encrypt } from '../src/crypto.js';
-import { refreshStats, getStats } from '../src/stats.js';
+import { refreshStats, getStats, IMPORT_EVERY } from '../src/stats.js';
 import { MetaError } from '../src/meta.js';
 import { TikTokError } from '../src/tiktok.js';
 
@@ -308,5 +308,90 @@ describe('stats filters and series', () => {
     expect(tt.accounts.map(a => a.id)).toEqual(['tt1']);
     expect(tt.series.length).toBe(90);
     await expect(getStats(env, 'ws1', 7, T3, 'myspace')).rejects.toThrow('platform');
+  });
+});
+
+describe('posts made outside Publisher', () => {
+  beforeEach(() => resetDb(env));
+  const T4 = 1_800_000_000, H = 3600;
+  const vid = (id, ct, views = 100, more = {}) => ({ id, create_time: ct, view_count: views, like_count: 1, comment_count: 0, share_count: 0,
+    video_description: `caption ${id}`, title: '', share_url: `https://www.tiktok.com/@tt1/video/${id}`, cover_image_url: `https://cdn/${id}.jpg`, ...more });
+  const rows = () => env.DB.prepare("SELECT id, public_post_id, source, caption, scheduled_at, stats FROM posts ORDER BY scheduled_at").all().then(r => r.results);
+  const quiet = { userStats: async () => ({ follower_count: 10 }), videoStats: async () => [] };
+
+  it('reads in every page of the account on the first pass, then only the newest, keeping the numbers fresh', async () => {
+    await account('tt1', 'tiktok');
+    const pages = [[vid('900', T4 - 10 * H), vid('800', T4 - 20 * H)], [vid('700', T4 - 90 * 86400)]];
+    const seen = [];
+    const tk = fakeTk({ ...quiet, videoPage: async (tok, cursor) => { seen.push(cursor);
+      const i = cursor ? 1 : 0; return { videos: pages[i], cursor: i ? null : 'c1', has_more: !i }; } });
+    await refreshStats(env, fakeMeta(), tk, T4, 6);
+    const r = await rows();
+    expect(r.map(x => x.public_post_id)).toEqual(['700', '800', '900']);
+    expect(r.every(x => x.source === 'import')).toBe(true);
+    expect(r[2].caption).toBe('caption 900');
+    expect(r[2].scheduled_at).toBe(T4 - 10 * H);
+    expect(seen).toEqual([null, 'c1']);
+    pages[0][0].view_count = 5000;
+    await refreshStats(env, fakeMeta(), tk, T4 + 600, 6);
+    expect(seen.length).toBe(2);
+    await refreshStats(env, fakeMeta(), tk, T4 + IMPORT_EVERY + 1, 6);
+    expect(seen.slice(2)).toEqual([null]);
+    expect(JSON.parse((await rows())[2].stats).views).toBe(5000);
+    const st = await getStats(env, 'ws1', 0, T4 + IMPORT_EVERY + 1);
+    expect(st.totals?.views ?? st.views).toBeGreaterThan(0);
+  });
+
+  it('never imports a post that is one of Publisher\'s own, and links it instead', async () => {
+    await account('tt1', 'tiktok');
+    await post('a', 'tt1', T4 - 5 * H, { remote: null });
+    await post('b', 'tt1', T4 - 30 * H, { remote: '600' });
+    const tk = fakeTk({ ...quiet, status: async () => ({ status: 'PUBLISH_COMPLETE', publicaly_available_post_id: [] }),
+      videoPage: async () => ({ videos: [vid('650', T4 - 5 * H + 60), vid('600', T4 - 30 * H), vid('500', T4 - 50 * H)], has_more: false }) });
+    await refreshStats(env, fakeMeta(), tk, T4, 6);
+    const r = await rows();
+    expect(r.find(x => x.id === 'a').public_post_id).toBe('650');
+    expect(r.filter(x => x.source === 'import').map(x => x.public_post_id)).toEqual(['500']);
+  });
+
+  it('waits on a post too new to tell, or newer than a draft still in the inbox', async () => {
+    await account('tt1', 'tiktok');
+    await post('d', 'tt1', T4 - 20 * H, { status: 'inbox', remote: null });
+    const tk = fakeTk({ ...quiet, videoPage: async () => ({ videos: [vid('3', T4 - 600), vid('2', T4 - 10 * H), vid('1', T4 - 40 * H)], has_more: false }) });
+    await refreshStats(env, fakeMeta(), tk, T4, 6);
+    expect((await rows()).filter(x => x.source === 'import').map(x => x.public_post_id)).toEqual(['1']);
+  });
+
+  it('an inbox draft posted hours after it was sent still finds its id, and takes it from an import', async () => {
+    await account('tt1', 'tiktok');
+    await post('i', 'tt1', T4 - 30 * H, { remote: null });
+    await env.DB.prepare(`UPDATE posts SET settings = '{"inbox":true}', updated_at = ? WHERE id = 'i'`).bind(T4 - 20 * H).run();
+    await post('x', 'tt1', T4 - 20 * H - 300, { remote: '777' });
+    await env.DB.prepare("UPDATE posts SET source = 'import' WHERE id = 'x'").run();
+    const tk = fakeTk({ ...quiet, status: async () => ({ status: 'PUBLISH_COMPLETE', publicaly_available_post_id: [] }),
+      listVideos: async () => [{ id: '777', create_time: T4 - 20 * H - 300 }] });
+    await env.DB.prepare('UPDATE accounts SET imported_at = ?').bind(T4).run();
+    await refreshStats(env, fakeMeta(), tk, T4, 6);
+    const r = await rows();
+    expect(r.map(x => [x.id, x.public_post_id])).toEqual([['i', '777']]);
+  });
+});
+
+describe('only posts sent with Publisher', () => {
+  beforeEach(() => resetDb(env));
+  const T5 = 1_800_000_000;
+  it('leaves imported posts out of the numbers and out of warm-up', async () => {
+    await account('tt1', 'tiktok');
+    await post('own', 'tt1', T5 - 3600, { stats: { views: 300 }, statsAt: T5 });
+    await post('old', 'tt1', T5 - 7200, { stats: { views: 9000 }, statsAt: T5 });
+    await env.DB.prepare("UPDATE posts SET source = 'import' WHERE id = 'old'").run();
+    const all = await getStats(env, 'ws1', 7, T5);
+    expect(all.totals.views).toBe(9300);
+    expect(all.has_imports).toBe(true);
+    const own = await getStats(env, 'ws1', 7, T5, 'all', 'all', null, 'publisher');
+    expect(own.totals.views).toBe(300);
+    expect(own.posts.map(p => p.id)).toEqual(['own']);
+    expect(own.source).toBe('publisher');
+    expect(all.accounts.find(a => a.id === 'tt1').warmup.posts).toBe(1);
   });
 });

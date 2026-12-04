@@ -67,6 +67,7 @@ const posts = [
   mk('p8', 'a1', 'published', -20, 'Same clip, second account', { stats: { views: 0, likes: 0, comments: 0 }, stats_at: Math.floor(Date.now() / 1000) - 3600 }),
   mk('p8', 'a3', 'queued', 30, 'Tomorrow: new colorway'),
   mk('p9', 'a1', 'queued', 52, 'Study timer setup'),
+  mk('im1', 'a1', 'published', -8, 'posted from the app #studytok', { images: [], image_keys: [], source: 'import', stats: { views: 2310, likes: 140, comments: 6, shares: 3, cover: '/fake/p6.svg' } }),
   mk('ib1', 'a1', 'inbox', -2, 'POV: you finally lock in for 3 hours #focus #studytok', { settings: { privacy_level: 'PUBLIC_TO_EVERYONE', inbox: true } }),
   // One post to three accounts at the same minute: the week shows it as one card.
   ...['a1', 'a2', 'a6'].map((a, i) => mk(`g${i}`, a, 'queued', 3, 'Focus mode, explained', { folder_id: 'fld2', scheduled_at: Math.floor(H(3) / 60) * 60 })),
@@ -199,10 +200,11 @@ http.createServer(async (q, r) => {
   if (p === '/api/v1/stats') { const d0 = Number(u.searchParams.get('days') ?? 30), d = d0 || 120, k = d0 ? d / 30 : 6, plat = u.searchParams.get('platform') || 'all';
     const br = u.searchParams.get('brand') || 'all', inB = a => br === 'all' || (br === 'none' ? !a.brand_id : a.brand_id === br);
     const accs = me.accounts.filter(a => (plat === 'all' || a.platform === plat) && inB(a));
-    const top = posts.filter(x => x.stats && (plat === 'all' || x.platform === plat) && inB(acc(x.account_id)));
+    const own = u.searchParams.get('source') === 'publisher';
+    const top = posts.filter(x => x.stats && (plat === 'all' || x.platform === plat) && inB(acc(x.account_id)) && !(own && x.source === 'import'));
     const series = [...Array(d)].map((_, i) => { const day = new Date((now() - (d - 1 - i) * 86400) * 1000).toISOString().slice(0, 10);
       return { day, posts: i % 3 ? 0 : 1, views: i % 3 ? 0 : 800 + (i * 137) % 900, engagement: i % 3 ? 0 : 40 + (i * 53) % 120, followers: 1700 + Math.round(i * 140 / d) + (i % 5) }; });
-    return j({ days: d0, span: d, platform: plat, published: Math.round(top.length * k), tracked: top.length, updated_at: now() - 5400,
+    return j({ days: d0, span: d, platform: plat, source: own ? 'publisher' : 'all', has_imports: true, published: Math.round(top.length * k), tracked: top.length, updated_at: now() - 5400,
       totals: plat === 'facebook' ? {} : { views: Math.round(17210 * k), likes: Math.round(1090 * k), comments: 67, shares: 26 }, previous: d0 === 0 ? null : { published: d0 === 7 ? 2 : Math.round(top.length * k * 0.8), totals: { views: 12400, likes: 1210, comments: 50, shares: 26 } }, followers: { total: 1842, change: 37 }, series,
       by_platform: ['tiktok', 'instagram', 'facebook'].filter(pl => plat === 'all' || pl === plat).map((pl, i) => ({ platform: pl, posts: 3 - i, views: pl === 'facebook' ? null : 9000 - i * 3000, likes: pl === 'facebook' ? null : 700 - i * 200, comments: null, shares: null, followers: [412, 650, 780][i] })),
       platforms: ['tiktok', 'instagram', 'facebook'],

@@ -74,7 +74,7 @@ export async function adminOverview(env, t = now()) {
       (SELECT COUNT(*) FROM accounts a WHERE a.workspace_id = w.id) AS accounts,
       (SELECT GROUP_CONCAT(platform) FROM (SELECT DISTINCT a.platform FROM accounts a WHERE a.workspace_id = w.id)) AS platforms,
       (SELECT COUNT(*) FROM posts p WHERE p.workspace_id = w.id AND p.status = 'queued') AS queued,
-      (SELECT COUNT(*) FROM posts p WHERE p.workspace_id = w.id AND p.status = 'published' AND p.updated_at > ?) AS published_7d,
+      (SELECT COUNT(*) FROM posts p WHERE p.workspace_id = w.id AND p.status = 'published' AND COALESCE(p.source, '') != 'import' AND p.updated_at > ?) AS published_7d,
       (SELECT COUNT(*) FROM posts p WHERE p.workspace_id = w.id AND p.status = 'failed' AND p.updated_at > ?) AS failed_7d
     FROM workspaces w ORDER BY w.created_at DESC LIMIT 500`).bind(t - 7 * DAY, t - 7 * DAY).all();
   const totals = await env.DB.prepare(`SELECT
@@ -83,7 +83,7 @@ export async function adminOverview(env, t = now()) {
       (SELECT COUNT(*) FROM users) AS users,
       (SELECT COUNT(*) FROM accounts) AS accounts,
       (SELECT COUNT(*) FROM posts WHERE status = 'queued') AS queued,
-      (SELECT COUNT(*) FROM posts WHERE status = 'published' AND updated_at > ?) AS published_7d,
+      (SELECT COUNT(*) FROM posts WHERE status = 'published' AND COALESCE(source, '') != 'import' AND updated_at > ?) AS published_7d,
       (SELECT COUNT(*) FROM posts WHERE status = 'failed' AND updated_at > ?) AS failed_7d`).bind(t - 7 * DAY, t - 7 * DAY).first();
   return {
     totals,
@@ -101,7 +101,7 @@ export async function adminWorkspace(env, id) {
         FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY m.created_at`).bind(id).all(),
     env.DB.prepare(`SELECT a.id, a.platform, a.open_id, a.username, a.display_name, a.needs_reconnect, a.connected_at,
         EXISTS (SELECT 1 FROM blocks b WHERE b.kind = 'account' AND b.value = a.open_id) AS blocked,
-        (SELECT COUNT(*) FROM posts p WHERE p.account_id = a.id AND p.status = 'published') AS published
+        (SELECT COUNT(*) FROM posts p WHERE p.account_id = a.id AND p.status = 'published' AND COALESCE(p.source, '') != 'import') AS published
         FROM accounts a WHERE a.workspace_id = ? ORDER BY a.platform, a.username`).bind(id).all(),
     env.DB.prepare(`SELECT p.id, p.status, p.scheduled_at, p.updated_at, p.post_url, p.fail_reason, p.source,
         substr(p.caption, 1, 120) AS caption, a.platform, a.username

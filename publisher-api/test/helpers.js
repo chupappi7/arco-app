@@ -23,6 +23,7 @@ export function fakeTk(overrides = {}) {
     initPhoto: async () => ({ publish_id: 'pub-1' }),
     status: async () => ({ status: 'PUBLISH_COMPLETE', publicaly_available_post_id: ['7500000000000000001'] }),
     listVideos: async () => [],
+    videoPage: async () => ({ videos: [], cursor: null, has_more: false }),
     ...overrides,
   };
 }

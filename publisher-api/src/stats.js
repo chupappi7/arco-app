@@ -17,6 +17,8 @@ import { parseTags } from './folders.js';
 const withTags = (env, r) => ({ ...postJson(env, r), tags: parseTags(r.folder_tags) });
 import { ytFor } from './youtube.js';
 import { warmup } from './warmup.js';
+import { randomToken } from './crypto.js';
+import { INBOX_WATCH } from './limits.js';
 
 const DAY = 86400;
 export const FOLLOW_FOR = 30 * DAY;
@@ -123,8 +125,28 @@ async function readFacebook(env, mt, token, post, account, t) {
 // followed), and when TikTok's status no longer knows the post, find it in the
 // account's own recent posts by the time it went out: one unclaimed post
 // within the hour, nearest first. Returns the calls spent.
+// How far a listed post's time is from when this post went out, or null when
+// it cannot be this post. An inbox draft goes out when the person posts it,
+// any time between being sent and Publisher seeing it published.
+const inboxOf = p => { try { return !!JSON.parse(p.settings || '{}').inbox; } catch { return false; } };
+const matchGap = (p, ct) => {
+  if (!ct) return null;
+  if (inboxOf(p)) return ct >= p.scheduled_at - ID_MATCH && ct <= p.updated_at + ID_MATCH ? Math.abs(ct - p.updated_at) : null;
+  const d = Math.abs(ct - p.scheduled_at);
+  return d <= ID_MATCH ? d : null;
+};
+// Links a post to a TikTok id. A post imported from the account's list under
+// that id was this one all along, so it goes.
+async function linkTikTok(env, postId, accountId, id) {
+  const dup = await env.DB.prepare(`SELECT id FROM posts WHERE account_id = ? AND public_post_id = ? AND source = 'import'`).bind(accountId, String(id)).first();
+  await env.DB.batch([
+    ...(dup ? [env.DB.prepare('DELETE FROM post_snapshots WHERE post_id = ?').bind(dup.id), env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(dup.id)] : []),
+    env.DB.prepare('UPDATE posts SET public_post_id = ?, stats_at = NULL WHERE id = ?').bind(String(id), postId),
+  ]);
+}
+
 async function findTikTokIds(env, tk, load, t, budget) {
-  const { results } = await env.DB.prepare(`SELECT p.id, p.account_id, p.publish_id, p.scheduled_at FROM posts p
+  const { results } = await env.DB.prepare(`SELECT p.id, p.account_id, p.publish_id, p.scheduled_at, p.settings, p.updated_at FROM posts p
       JOIN accounts a ON a.id = p.account_id
       WHERE p.status = 'published' AND a.platform = 'tiktok' AND a.needs_reconnect = 0 AND p.public_post_id IS NULL
         AND p.scheduled_at > ? AND (p.stats_at IS NULL OR p.stats_at < ?)
@@ -141,17 +163,86 @@ async function findTikTokIds(env, tk, load, t, budget) {
       }
       if (!id) {
         if (!lists.has(p.account_id)) { spent++; lists.set(p.account_id, await tk.listVideos(token).catch(() => [])); }
-        const { results: taken } = await env.DB.prepare(`SELECT public_post_id FROM posts WHERE account_id = ? AND public_post_id IS NOT NULL`)
-          .bind(p.account_id).all();
+        const { results: taken } = await env.DB.prepare(`SELECT public_post_id FROM posts WHERE account_id = ? AND public_post_id IS NOT NULL
+            AND (source IS NULL OR source != 'import')`).bind(p.account_id).all();
         const claimed = new Set(taken.map(r => String(r.public_post_id)));
-        const near = lists.get(p.account_id).filter(v => v.create_time && !claimed.has(String(v.id))
-            && Math.abs(v.create_time - p.scheduled_at) <= ID_MATCH)
-          .sort((a, b) => Math.abs(a.create_time - p.scheduled_at) - Math.abs(b.create_time - p.scheduled_at));
+        const near = lists.get(p.account_id).filter(v => !claimed.has(String(v.id)) && matchGap(p, v.create_time) != null)
+          .sort((a, b) => matchGap(p, a.create_time) - matchGap(p, b.create_time));
         if (near.length) id = near[0].id;
       }
     } catch (err) { console.error('tiktok id', p.id, err.message); }
-    if (id) await env.DB.prepare('UPDATE posts SET public_post_id = ?, stats_at = NULL WHERE id = ?').bind(String(id), p.id).run();
+    if (id) await linkTikTok(env, p.id, p.account_id, id);
     else await env.DB.prepare('UPDATE posts SET stats_at = ? WHERE id = ?').bind(t, p.id).run();
+  }
+  return spent;
+}
+
+// Posts made outside Publisher (in the TikTok app, in TikTok Studio) come in
+// from the account's own list, so Analytics and Warm-up see every post. The
+// first pass reads back up to IMPORT_PAGES pages; later ones the newest page,
+// which also refreshes those posts' numbers. A listed post that may still be
+// one of Publisher's own (too new, or a draft or post not yet linked) waits.
+export const IMPORT_EVERY = 3 * 3600;
+export const IMPORT_PAGES = 10;
+const IMPORT_HOLD = 2 * 3600;
+const ttStats = v => ({ views: count(v.view_count), likes: count(v.like_count), comments: count(v.comment_count),
+  shares: count(v.share_count), cover: v.cover_image_url || undefined });
+
+async function importTikTok(env, tk, load, t, budget) {
+  const { results: accs } = await env.DB.prepare(`SELECT id, workspace_id, imported_at, insights_denied_at FROM accounts
+      WHERE platform = 'tiktok' AND needs_reconnect = 0 AND (insights_denied_at IS NULL OR insights_denied_at < ?)
+        AND (imported_at IS NULL OR imported_at < ?)
+      ORDER BY COALESCE(imported_at, 0) LIMIT 1`).bind(t - INSIGHTS_RETRY, t - IMPORT_EVERY).all();
+  let spent = 0;
+  for (const a of accs) {
+    try {
+      const { account, token } = await load(a.id);
+      const pages = a.imported_at ? 1 : Math.min(IMPORT_PAGES, budget);
+      const videos = [];
+      let cursor = null;
+      for (let i = 0; i < pages; i++) {
+        spent++;
+        let page;
+        try { page = await tk.videoPage(token, cursor); }
+        catch (err) { if (!denied(err)) throw err; await rest(env, account, t); return spent; }
+        videos.push(...page.videos);
+        if (!page.has_more || page.cursor == null) break;
+        cursor = page.cursor;
+      }
+      const { results: own } = await env.DB.prepare(`SELECT id, public_post_id, source, status, scheduled_at, settings, updated_at
+          FROM posts WHERE account_id = ? AND status IN ('published', 'publishing', 'inbox')`).bind(a.id).all();
+      const held = new Map(own.filter(p => p.public_post_id).map(p => [String(p.public_post_id), p]));
+      const loose = own.filter(p => p.status === 'published' && !p.public_post_id);
+      const waiting = own.filter(p => p.status !== 'published' && p.scheduled_at > t - INBOX_WATCH);
+      const stmts = [];
+      for (const v of videos) {
+        const vid = String(v.id), ct = Number(v.create_time) || 0;
+        const have = held.get(vid);
+        if (have) {
+          if (have.source === 'import') stmts.push(env.DB.prepare(`UPDATE posts SET stats = ?, stats_at = ?, caption = ?, title = ?, post_url = COALESCE(?, post_url)
+              WHERE id = ?`).bind(JSON.stringify(ttStats(v)), t, v.video_description || '', v.title || '', v.share_url || null, have.id));
+          continue;
+        }
+        if (!ct || ct > t - IMPORT_HOLD) continue;
+        const near = loose.filter(p => matchGap(p, ct) != null).sort((x, y) => matchGap(x, ct) - matchGap(y, ct))[0];
+        if (near) {
+          stmts.push(env.DB.prepare('UPDATE posts SET public_post_id = ?, stats_at = NULL WHERE id = ?').bind(vid, near.id));
+          loose.splice(loose.indexOf(near), 1);
+          continue;
+        }
+        if (waiting.some(p => p.scheduled_at - ID_MATCH <= ct)) continue;
+        stmts.push(env.DB.prepare(`INSERT INTO posts (id, workspace_id, account_id, status, title, caption, image_keys, settings,
+            scheduled_at, next_attempt_at, public_post_id, post_url, source, stats, stats_at, created_at, updated_at)
+            VALUES (?, ?, ?, 'published', ?, ?, '[]', '{}', ?, ?, ?, ?, 'import', ?, ?, ?, ?)`)
+          .bind('pst_' + randomToken('', 8), a.workspace_id, a.id, v.title || '', v.video_description || '', ct, ct, vid,
+            v.share_url || null, JSON.stringify(ttStats(v)), t, t, t));
+      }
+      stmts.push(env.DB.prepare('UPDATE accounts SET imported_at = ? WHERE id = ?').bind(t, a.id));
+      await env.DB.batch(stmts);
+    } catch (err) {
+      if (err.code === 'needs_reconnect') await markReconnect(env, a.id);
+      else { console.error('tiktok import', a.id, err.message); await env.DB.prepare('UPDATE accounts SET imported_at = ? WHERE id = ?').bind(t, a.id).run(); }
+    }
   }
   return spent;
 }
@@ -278,6 +369,8 @@ export async function refreshStats(env, mt, tk, t = now(), budget = STATS_PER_TI
       }
     }
   }
+  budget -= posts.length;
+  if (budget > 0) await importTikTok(env, tk, load, t, budget);
   return done;
 }
 
@@ -290,12 +383,15 @@ const METRICS = ['views', 'reach', 'likes', 'comments', 'shares', 'saves'];
 // days=0 is all time: from the first published post, with nothing to compare to.
 export const PERIODS = [7, 30, 90, 0];
 const PLATFORMS = ['tiktok', 'instagram', 'facebook', 'youtube', 'threads'];
-export async function getStats(env, w, days, t = now(), platform = 'all', brand = 'all', account = null) {
+export async function getStats(env, w, days, t = now(), platform = 'all', brand = 'all', account = null, source = 'all') {
   if (!PERIODS.includes(days)) throw new HttpError(400, 'days must be 7, 30, 90 or 0 (all time)');
   if (platform !== 'all' && !PLATFORMS.includes(platform)) throw new HttpError(400, 'unknown platform');
   const pf = platform === 'all' ? { sql: '', binds: [] } : { sql: ' AND a.platform = ?', binds: [platform] };
   // One account, on top of the platform and brand.
   if (account) { pf.sql += ' AND a.id = ?'; pf.binds.push(String(account)); }
+  // 'publisher': only posts Publisher sent, without those read in from the platform.
+  const own = source === 'publisher';
+  if (own) pf.sql += " AND COALESCE(p.source, '') != 'import'";
   // One brand ('none' = accounts in no brand), on top of the caller's own scope.
   const bf = col => brand === 'all' || !brand ? { sql: '', binds: [] }
     : brand === 'none' ? { sql: ` AND ${col} IS NULL`, binds: [] } : { sql: ` AND ${col} = ?`, binds: [String(brand)] };
@@ -306,7 +402,7 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
   // Every query that needs nothing from another goes in one round trip: the
   // database can be far from where the Worker runs, so each trip costs.
   const asc = inScope(w), ab = bf('brand_id');
-  const [{ results: rows }, { results: prevRows }, { results: all }] = await env.DB.batch([
+  const [{ results: rows }, { results: prevRows }, { results: all }, { results: imp }] = await env.DB.batch([
     env.DB.prepare(`SELECT p.*, a.username, a.platform, f.tags AS folder_tags FROM posts p JOIN accounts a ON a.id = p.account_id
       LEFT JOIN library_folders f ON f.id = p.folder_id
       WHERE p.workspace_id = ? AND p.status = 'published' AND p.scheduled_at >= ? AND p.scheduled_at <= ?${sc.sql}${pf.sql}
@@ -317,6 +413,8 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
       .bind(wsOf(w), allTime ? 0 : from - days * DAY, allTime ? 0 : from, ...sc.binds, ...pf.binds, ...bp.binds),
     env.DB.prepare(`SELECT id, username, platform, avatar_url, followers, stats_at, insights_denied_at, connected_at FROM accounts
       WHERE workspace_id = ?${asc.sql}${ab.sql} ORDER BY platform, username`).bind(wsOf(w), ...asc.binds, ...ab.binds),
+    env.DB.prepare(`SELECT 1 FROM posts p JOIN accounts a ON a.id = p.account_id
+      WHERE p.workspace_id = ? AND p.source = 'import'${sc.sql}${bp.sql} LIMIT 1`).bind(wsOf(w), ...sc.binds, ...bp.binds),
   ]);
   // All time runs from the first published post (the oldest row).
   if (allTime) days = rows.length ? Math.min(3650, Math.max(7, Math.floor((t - rows[rows.length - 1].scheduled_at) / DAY) + 1)) : 7;
@@ -359,9 +457,9 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
   if (ids.length) {
     const [{ results: rp }, { results: pc }, { results: ff }, { results: hh }] = await env.DB.batch([
       env.DB.prepare(`SELECT account_id, scheduled_at, stats, stats_at FROM posts
-        WHERE account_id IN (${qm}) AND status = 'published' AND scheduled_at >= ? ORDER BY scheduled_at`).bind(...ids, t - 60 * DAY),
+        WHERE account_id IN (${qm}) AND status = 'published' AND COALESCE(source, '') != 'import' AND scheduled_at >= ? ORDER BY scheduled_at`).bind(...ids, t - 60 * DAY),
       env.DB.prepare(`SELECT account_id, COUNT(*) AS n FROM posts WHERE account_id IN (${qm}) AND status = 'published'
-        GROUP BY account_id`).bind(...ids),
+        AND COALESCE(source, '') != 'import' GROUP BY account_id`).bind(...ids),
       // Each account's first follower count in the period, for the change over it.
       env.DB.prepare(`SELECT f.account_id, f.day, f.followers FROM follower_history f JOIN (SELECT account_id, MIN(day) AS d FROM follower_history
         WHERE account_id IN (${qm}) AND day >= ? GROUP BY account_id) m ON m.account_id = f.account_id AND m.d = f.day`).bind(...ids, startDay),
@@ -405,7 +503,7 @@ export async function getStats(env, w, days, t = now(), platform = 'all', brand 
 
   const flagsFrom = all.map(a => ({ platform: a.platform || 'tiktok', followers: a.followers, limited: !!a.insights_denied_at && a.insights_denied_at > t - INSIGHTS_RETRY }));
   return {
-    days: allTime ? 0 : days, span: days, platform, published: rows.length, tracked, updated_at: updated || null,
+    days: allTime ? 0 : days, span: days, platform, source: own ? 'publisher' : 'all', has_imports: imp.length > 0, published: rows.length, tracked, updated_at: updated || null,
     totals: Object.fromEntries(METRICS.filter(m => has.has(m)).map(m => [m, totals[m]])),
     previous: allTime ? null : { published: prevRows.length, totals: Object.fromEntries(METRICS.filter(m => has.has(m)).map(m => [m, prev[m]])) },
     followers: { total: known.length ? known.reduce((n, a) => n + a.followers, 0) : null,

@@ -173,7 +173,7 @@ export const ROUTES = [
     return json({ posts: await listPosts(env, who, from, to) });
   }, 'member'],
   ['GET', '/v1/stats', async (req, env, { who, url }) => json(await getStats(env, who, Number(url.searchParams.get('days') || 7),
-    undefined, url.searchParams.get('platform') || 'all', url.searchParams.get('brand') || 'all', url.searchParams.get('account') || null)), 'member'],
+    undefined, url.searchParams.get('platform') || 'all', url.searchParams.get('brand') || 'all', url.searchParams.get('account') || null, url.searchParams.get('source') || 'all')), 'member'],
   ['GET', '/v1/experiments', async (req, env, { who, url }) => {
     if (!(await canExperiment(env, who))) throw new HttpError(404, 'Not found');
     const q = url.searchParams, where = {};
