@@ -179,7 +179,8 @@ async function findTikTokIds(env, tk, load, t, budget) {
 
 // Posts made outside Publisher (in the TikTok app, in TikTok Studio) come in
 // from the account's own list, so Analytics and Warm-up see every post. The
-// first pass reads back up to IMPORT_PAGES pages; later ones the newest page,
+// first pass reads back through the whole list, a few pages a tick, keeping
+// its place in import_cursor; after that, the newest page every few hours,
 // which also refreshes those posts' numbers. A listed post that may still be
 // one of Publisher's own (too new, or a draft or post not yet linked) waits.
 export const IMPORT_EVERY = 3 * 3600;
@@ -189,24 +190,26 @@ const ttStats = v => ({ views: count(v.view_count), likes: count(v.like_count), 
   shares: count(v.share_count), cover: v.cover_image_url || undefined });
 
 async function importTikTok(env, tk, load, t, budget) {
-  const { results: accs } = await env.DB.prepare(`SELECT id, workspace_id, imported_at, insights_denied_at FROM accounts
+  const { results: accs } = await env.DB.prepare(`SELECT id, workspace_id, imported_at, import_cursor, insights_denied_at FROM accounts
       WHERE platform = 'tiktok' AND needs_reconnect = 0 AND (insights_denied_at IS NULL OR insights_denied_at < ?)
-        AND (imported_at IS NULL OR imported_at < ?)
+        AND (imported_at IS NULL OR import_cursor IS NOT NULL OR imported_at < ?)
       ORDER BY COALESCE(imported_at, 0) LIMIT 1`).bind(t - INSIGHTS_RETRY, t - IMPORT_EVERY).all();
   let spent = 0;
   for (const a of accs) {
     try {
       const { account, token } = await load(a.id);
-      const pages = a.imported_at ? 1 : Math.min(IMPORT_PAGES, budget);
+      const back = !a.imported_at || a.import_cursor != null;
+      const pages = back ? Math.max(1, Math.min(IMPORT_PAGES, budget)) : 1;
       const videos = [];
-      let cursor = null;
+      let cursor = a.import_cursor ?? null, more = false;
       for (let i = 0; i < pages; i++) {
         spent++;
         let page;
         try { page = await tk.videoPage(token, cursor); }
         catch (err) { if (!denied(err)) throw err; await rest(env, account, t); return spent; }
         videos.push(...page.videos);
-        if (!page.has_more || page.cursor == null) break;
+        more = page.has_more && page.cursor != null;
+        if (!more) break;
         cursor = page.cursor;
       }
       const { results: own } = await env.DB.prepare(`SELECT id, public_post_id, source, status, scheduled_at, settings, updated_at
@@ -237,11 +240,11 @@ async function importTikTok(env, tk, load, t, budget) {
           .bind('pst_' + randomToken('', 8), a.workspace_id, a.id, v.title || '', v.video_description || '', ct, ct, vid,
             v.share_url || null, JSON.stringify(ttStats(v)), t, t, t));
       }
-      stmts.push(env.DB.prepare('UPDATE accounts SET imported_at = ? WHERE id = ?').bind(t, a.id));
+      stmts.push(env.DB.prepare('UPDATE accounts SET imported_at = ?, import_cursor = ? WHERE id = ?').bind(t, back && more ? String(cursor) : null, a.id));
       await env.DB.batch(stmts);
     } catch (err) {
       if (err.code === 'needs_reconnect') await markReconnect(env, a.id);
-      else { console.error('tiktok import', a.id, err.message); await env.DB.prepare('UPDATE accounts SET imported_at = ? WHERE id = ?').bind(t, a.id).run(); }
+      else { console.error('tiktok import', a.id, err.message); await env.DB.prepare('UPDATE accounts SET imported_at = ?, import_cursor = NULL WHERE id = ?').bind(t, a.id).run(); }
     }
   }
   return spent;
@@ -301,6 +304,8 @@ export async function refreshStats(env, mt, tk, t = now(), budget = STATS_PER_TI
 
   if (budget <= 0) return done;
   budget -= await findTikTokIds(env, tk, load, t, Math.max(1, Math.floor(budget / 3)));
+  // Posts made outside Publisher get a share too, or a busy tick never reaches them.
+  if (budget >= 2) budget -= await importTikTok(env, tk, load, t, Math.floor(budget / 2));
   if (budget <= 0) return done;
   const { results: posts } = await env.DB.prepare(`SELECT p.id, p.account_id, p.public_post_id, p.scheduled_at, a.platform
       FROM posts p JOIN accounts a ON a.id = p.account_id
@@ -369,8 +374,6 @@ export async function refreshStats(env, mt, tk, t = now(), budget = STATS_PER_TI
       }
     }
   }
-  budget -= posts.length;
-  if (budget > 0) await importTikTok(env, tk, load, t, budget);
   return done;
 }
 

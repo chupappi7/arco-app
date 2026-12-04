@@ -395,3 +395,25 @@ describe('only posts sent with Publisher', () => {
     expect(all.accounts.find(a => a.id === 'tt1').warmup.posts).toBe(1);
   });
 });
+
+describe('reading back a long list', () => {
+  beforeEach(() => resetDb(env));
+  it('keeps its place across ticks until the whole list is read, then reads only the newest page', async () => {
+    await account('tt1', 'tiktok');
+    const T6 = 1_800_000_000, seen = [];
+    const tk = fakeTk({ userStats: async () => ({ follower_count: 1 }), videoStats: async () => [],
+      videoPage: async (tok, cursor) => { seen.push(cursor); const i = cursor ? Number(cursor) : 0;
+        return { videos: [{ id: `v${i}`, create_time: T6 - (i + 1) * 86400, view_count: 1 }], cursor: String(i + 1), has_more: i < 4 }; } });
+    await refreshStats(env, fakeMeta(), tk, T6, 4);
+    await refreshStats(env, fakeMeta(), tk, T6 + 60, 4);
+    await refreshStats(env, fakeMeta(), tk, T6 + 120, 4);
+    await refreshStats(env, fakeMeta(), tk, T6 + 180, 4);
+    await refreshStats(env, fakeMeta(), tk, T6 + 240, 4);
+    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE source = 'import'").first()).n;
+    expect(n).toBe(5);
+    expect((await env.DB.prepare("SELECT import_cursor FROM accounts").first()).import_cursor).toBe(null);
+    const before = seen.length;
+    await refreshStats(env, fakeMeta(), tk, T6 + 300, 4);
+    expect(seen.length).toBe(before);
+  });
+});
